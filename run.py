@@ -31,7 +31,7 @@ if __name__ == "__main__":
                 f"PASS: imported app.main; title={title}; version={version}"
             )
             raise SystemExit(0)
-        except BaseException as exc:
+        except Exception as exc:
             detail = "VELA frozen self-test FAILED\n" + "".join(
                 traceback.format_exception(type(exc), exc, exc.__traceback__)
             )
