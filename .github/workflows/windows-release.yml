@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version (for example 3.2.1)
+        description: Release version (locked to 3.2.1)
         required: true
         default: "3.2.1"
   push:
@@ -21,5 +21,105 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v6
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 0
+
+      - name: Resolve and verify version
+        id: meta
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          } else {
+            $version = "${{ inputs.version }}"
+          }
+          if ($version -ne "3.2.1") { throw "This recovery build is locked to 3.2.1; received $version" }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=v$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pytest pyinstaller==6.16.0
+
+      - name: Run automated tests
+        run: python -m pytest tests -q
+
+      - name: Verify source version and clean previous output
+        shell: pwsh
+        run: |
+          python -c "from app.main import APP_TITLE, APP_VERSION; assert APP_TITLE == 'VELA'; assert APP_VERSION == '3.2.1', f'Unexpected app version: {APP_VERSION}'"
+          if (Test-Path build) { Remove-Item build -Recurse -Force }
+          if (Test-Path dist) { Remove-Item dist -Recurse -Force }
+
+      - name: Build Windows application
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --windowed --onedir --name MT5AutoTrader --paths . --collect-all app --collect-submodules connectors --collect-submodules engine --collect-submodules data --collect-submodules ai --hidden-import app.main `
+            --collect-all ctrader_open_api `
+            --collect-all twisted `
+            --collect-all keyring `
+            --collect-all PySide6 `
+            --add-data "updates;updates" `
+            --add-data "assets;assets" `
+            --icon "assets/vela.ico" `
+            --hidden-import keyring.backends.Windows `
+            --hidden-import google.protobuf `
+            --version-file version_info.txt `
+            run.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path "dist/MT5AutoTrader/MT5AutoTrader.exe")) { throw "Expected executable was not created" }
+
+      - name: Test packaged executable import and version
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:TEMP "VELA-self-test.log"
+          if (Test-Path $log) { Remove-Item $log -Force }
+          $exe = (Resolve-Path "dist/MT5AutoTrader/MT5AutoTrader.exe").Path
+          $process = Start-Process -FilePath $exe -ArgumentList "--self-test" -Wait -PassThru
+          if (Test-Path $log) { Get-Content $log | Write-Host }
+          if ($process.ExitCode -ne 0) { throw "Packaged VELA self-test failed with exit code $($process.ExitCode). See $log" }
+          if (!(Test-Path $log)) { throw "Packaged self-test did not create its diagnostic log" }
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=${{ steps.meta.outputs.version }}" installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path "dist/VELA-Setup.exe")) { throw "Installer was not created" }
+
+      - name: Create update manifest
+        shell: pwsh
+        run: |
+          $installer = "dist/VELA-Setup.exe"
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+          $manifest = @{
+            version = "${{ steps.meta.outputs.version }}"
+            installer_url = "https://github.com/${{ github.repository }}/releases/latest/download/VELA-Setup.exe"
+            sha256 = $hash
+          } | ConvertTo-Json
+          Set-Content -Path dist/latest.json -Value $manifest -Encoding utf8
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: VELA ${{ steps.meta.outputs.version }}
+          make_latest: true
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/VELA-Setup.exe
+            dist/latest.json
