@@ -1,4 +1,4 @@
-name: Build VELA 3.2.3 Automated DEMO for Windows
+name: Build VELA 3.2.1 Automated DEMO for Windows
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       version:
         description: Release version (for example 3.2.1)
         required: true
-        default: "3.2.3"
+        default: "3.2.1"
   push:
     tags:
       - "v*"
@@ -19,7 +19,7 @@ jobs:
     runs-on: windows-2022
     steps:
       - name: Check out source
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
       - name: Resolve version
         id: meta
@@ -30,11 +30,12 @@ jobs:
           } else {
             $version = "${{ inputs.version }}"
           }
+          if ($version -ne "3.2.1") { throw "This recovery build is locked to version 3.2.1; received $version" }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "tag=v$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
@@ -44,21 +45,20 @@ jobs:
           python -m pip install -r requirements.txt
           python -m pip install pytest pyinstaller==6.16.0
 
-      - name: Run tests
+      - name: Run automated tests
         run: python -m pytest tests -q
 
       - name: Verify source version and clean previous build output
         shell: pwsh
         run: |
-          python -c "from app.main import APP_VERSION; assert APP_VERSION == '${{ steps.meta.outputs.version }}', f'App source version {APP_VERSION} does not match requested release ${{ steps.meta.outputs.version }}'"
+          python -c "from app.main import APP_TITLE, APP_VERSION; assert APP_TITLE == 'VELA'; assert APP_VERSION == '3.2.1', f'Unexpected app version: {APP_VERSION}'"
           if (Test-Path build) { Remove-Item build -Recurse -Force }
           if (Test-Path dist) { Remove-Item dist -Recurse -Force }
 
       - name: Build Windows application
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --onedir --name MT5AutoTrader --paths . --collect-all app --collect-submodules app --hidden-import app --hidden-import app.main `
-            --collect-submodules connectors --collect-submodules engine --collect-submodules data --collect-submodules ai `
+          pyinstaller --noconfirm --clean --windowed --onedir --name MT5AutoTrader --paths . --collect-all app --collect-submodules connectors --collect-submodules engine --collect-submodules data --collect-submodules ai --hidden-import app.main `
             --collect-all ctrader_open_api `
             --collect-all twisted `
             --collect-all keyring `
@@ -73,15 +73,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
           if (!(Test-Path "dist/MT5AutoTrader/MT5AutoTrader.exe")) { throw "Expected executable was not created" }
 
-      - name: Test packaged executable imports and reports correct version
+      - name: Test packaged executable import and version
         shell: pwsh
         run: |
           $log = Join-Path $env:TEMP "VELA-self-test.log"
           if (Test-Path $log) { Remove-Item $log -Force }
-          & "dist/MT5AutoTrader/MT5AutoTrader.exe" --self-test
-          $testExit = $LASTEXITCODE
+          $process = Start-Process -FilePath (Resolve-Path "dist/MT5AutoTrader/MT5AutoTrader.exe") -ArgumentList "--self-test" -Wait -PassThru
           if (Test-Path $log) { Get-Content $log | Write-Host }
-          if ($testExit -ne 0) { throw "Packaged VELA self-test failed with exit code $testExit. See VELA-self-test.log above." }
+          if ($process.ExitCode -ne 0) { throw "Packaged VELA self-test failed with exit code $($process.ExitCode). See $log" }
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress
@@ -91,12 +90,12 @@ jobs:
         run: |
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=${{ steps.meta.outputs.version }}" installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          if (!(Test-Path "dist/VELA-Setup.exe")) { throw "Installer was not created" }
 
       - name: Create update manifest
         shell: pwsh
         run: |
           $installer = "dist/VELA-Setup.exe"
-          if (!(Test-Path $installer)) { throw "Installer not found at $installer" }
           $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
           $manifest = @{
             version = "${{ steps.meta.outputs.version }}"
@@ -106,7 +105,7 @@ jobs:
           Set-Content -Path dist/latest.json -Value $manifest -Encoding utf8
 
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: VELA ${{ steps.meta.outputs.version }}
