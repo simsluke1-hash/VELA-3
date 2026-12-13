@@ -1,12 +1,12 @@
-name: Build VELA for Windows
+name: Build VELA 3.2 Automated DEMO for Windows
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version (for example 3.0.1)
+        description: Release version (for example 3.2.0)
         required: true
-        default: "3.0.1"
+        default: "3.2.0"
   push:
     tags:
       - "v*"
@@ -86,12 +86,13 @@ jobs:
           Set-Content -Path dist/latest.json -Value $manifest -Encoding utf8
 
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: VELA ${{ steps.meta.outputs.version }}
           make_latest: true
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             dist/VELA-Setup.exe
             dist/latest.json
