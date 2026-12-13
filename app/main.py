@@ -23,6 +23,7 @@ from engine.auto_demo import analyse_closed_bars, atr_protection_pips, daily_dra
 from data.history_config import SUPPORTED_TIMEFRAMES
 from app.dukascopy_worker import DukascopyHistoryWorker
 from app.ollama_worker import OllamaWorker
+from app.ai_trade_worker import AITradeDecisionWorker
 
 APP_TITLE = "VELA"
 APP_VERSION = "3.2.1"
@@ -129,7 +130,7 @@ class MainWindow(QMainWindow):
         self.ctrader_session=None; self.history_worker=None; self.ollama_worker=None
         self.ollama_connected=False; self.ollama_models=[]; self.ollama_version="Not detected"
         self.current_demo_positions=[]; self.demo_execution_busy=False; self.execution_bridge=BrokerActionBridge(); self.execution_bridge.completed.connect(self.on_demo_action_completed); self.execution_bridge.failed.connect(self.on_demo_action_failed)
-        self.auto_demo_enabled=False; self.auto_demo_scan_busy=False; self.auto_demo_last_candle_ms=None; self.auto_demo_equity=None
+        self.auto_demo_enabled=False; self.auto_demo_scan_busy=False; self.auto_demo_last_candle_ms=None; self.auto_demo_equity=None; self.ai_trade_worker=None; self.ai_pending_analysis=None
         self.setStyleSheet(DARK_STYLE)
         self._build_shell()
         self._build_pages()
@@ -441,7 +442,7 @@ class MainWindow(QMainWindow):
         self.demo_execution_state=QLabel("LOCKED — connect and grant cTrader trading permission"); self.demo_execution_state.setObjectName("warning"); bl.addWidget(self.demo_execution_state)
         env=QLabel("DEMO ROUTING ONLY: all orders are sent to cTrader's demo endpoint; live accounts are rejected."); env.setObjectName("accent"); bl.addWidget(env); l.addWidget(banner)
 
-        auto,al=self._section("AUTOMATED STRATEGY — DEMO ONLY","EMA 20 / EMA 50 trend with RSI(14) confirmation. Signals are evaluated on completed cTrader candles only. ATR protection uses the existing backtest defaults: 1.5 ATR stop and 2R target.")
+        auto,al=self._section("AUTONOMOUS AI TRADING — DEMO ONLY","Ollama analyses completed cTrader candles and independently chooses BUY, SELL or WAIT. The separate risk engine validates every order before cTrader DEMO execution.")
         auto_form=QFormLayout()
         self.auto_demo_symbol=QComboBox(); self.auto_demo_symbol.addItems(WATCHLIST)
         self.auto_demo_timeframe=QComboBox(); self.auto_demo_timeframe.addItems(["M5","M15"])
@@ -452,7 +453,7 @@ class MainWindow(QMainWindow):
         auto_buttons.addWidget(self.auto_demo_start_btn); auto_buttons.addWidget(self.auto_demo_stop_btn); auto_buttons.addStretch(); al.addLayout(auto_buttons)
         self.auto_demo_state=QLabel("STOPPED — no automated orders will be sent."); self.auto_demo_state.setObjectName("warning"); self.auto_demo_state.setWordWrap(True); al.addWidget(self.auto_demo_state)
         self.auto_demo_account=QLabel("Account equity: not loaded. Daily equity protection is unavailable until broker account data is received."); self.auto_demo_account.setObjectName("muted"); self.auto_demo_account.setWordWrap(True); al.addWidget(self.auto_demo_account)
-        auto_note=QLabel("The strategy is deterministic EMA20/EMA50 + RSI14; Ollama remains advisory and does not generate orders in this release. Volume is fixed in cTrader units, not sized from a cash-risk percentage. The daily equity-loss stop uses the first broker equity snapshot captured when the engine starts on each UTC date; it cannot include losses before that snapshot. Maximum positions and daily trade attempts are enforced before new entries. Orders include broker-side SL/TP. Starting the engine authorises unattended entries on this DEMO account until you stop it. Stop prevents future entries but does not close existing positions.")
+        auto_note=QLabel("Ollama is the directional decision-maker: BUY, SELL or WAIT. It proposes ATR-based stop and reward/risk values; VELA validates and bounds them. Order volume remains the fixed cTrader-units value above in this initial AI release. Account drawdown, maximum positions, daily trade cap, fresh-quote checks and broker-side SL/TP remain mandatory. AI inference failure stops that scan without placing an order. Starting the engine authorises unattended entries on this DEMO account until you stop it. DEMO ONLY; Stop prevents future entries but does not close existing positions.")
         auto_note.setObjectName("warning"); auto_note.setWordWrap(True); al.addWidget(auto_note); l.addWidget(auto)
 
         ticket,tl=self._section("MANUAL MARKET ORDER","Manual BUY/SELL ticket. Size is in cTrader units. Both protection distances are mandatory.")
@@ -811,6 +812,10 @@ class MainWindow(QMainWindow):
         if not self._demo_session_ready():
             QMessageBox.warning(self,"DEMO engine locked","Connect to cTrader DEMO and authorise the trading permission before starting automation.")
             return
+        model=self.ollama_model.currentText().strip() if hasattr(self,"ollama_model") else ""
+        if not self.ollama_connected or not model or model not in self.ollama_models:
+            QMessageBox.warning(self,"Local AI unavailable","Connect to Ollama and select an installed model in AI Intelligence before starting autonomous trading.")
+            return
         symbol=self.auto_demo_symbol.currentText().strip()
         timeframe=self.auto_demo_timeframe.currentText()
         volume=float(self.auto_demo_volume.value())
@@ -819,10 +824,9 @@ class MainWindow(QMainWindow):
             return
         answer=QMessageBox.question(
             self,"Start automated cTrader DEMO trading?",
-            f"VELA will submit orders automatically to your cTrader DEMO account when the strategy produces a new signal.\n\n"
-            f"Instrument: {symbol}\nTimeframe: {timeframe}\nFixed volume: {volume:g} units\n"
-            "Strategy: EMA20/EMA50 with RSI(14) confirmation\n"
-            "Protection: 1.5 ATR stop-loss and 2R take-profit\n\n"
+            f"VELA will submit orders automatically to your cTrader DEMO account based on local Ollama decisions.\n\n"
+            f"Instrument: {symbol}\nTimeframe: {timeframe}\nAI model: {model}\nFixed volume: {volume:g} units\n"
+            "The AI chooses BUY, SELL or WAIT and proposes bounded ATR protection.\n\n"
             "The engine will check account equity, daily loss, open-position count, trade-attempt limit and fresh broker prices.\n"
             "No live account can be selected by this build. Stop the engine at any time to prevent further automatic entries.\n\n"
             "Start automated DEMO execution?",
@@ -842,7 +846,7 @@ class MainWindow(QMainWindow):
         self.metric_mode.set_value("AUTO DEMO")
         self.metric_mode.set_hint(f"{symbol} {timeframe} · automatic entries armed")
         self.footer_mode.setText("AUTO DEMO ACTIVE")
-        self.log("INFO","AUTO DEMO",f"Started automated DEMO engine for {symbol} {timeframe}; fixed volume={volume:g} units.")
+        self.log("INFO","AI DEMO",f"Started autonomous local-AI DEMO engine for {symbol} {timeframe}; model={model}; fixed volume={volume:g} units.")
         self.auto_demo_timer.start()
         self.scan_auto_demo()
 
@@ -953,49 +957,36 @@ class MainWindow(QMainWindow):
             try:
                 analysis=analyse_closed_bars(response.get("bars",[]),timeframe)
             except Exception as exc:
-                self.stop_auto_demo(f"Strategy data unavailable; engine stopped rather than guessing: {exc}")
+                self.stop_auto_demo(f"AI market data unavailable; engine stopped rather than guessing: {exc}")
                 return
             candle_ms=analysis["bar_time_ms"]
             if self.auto_demo_last_candle_ms is None:
                 self.auto_demo_last_candle_ms=candle_ms
-                self._auto_demo_finish_scan(f"ARMED — synchronised to the last completed {timeframe} candle. Waiting for the next completed candle before evaluating a new trade.")
+                self._auto_demo_finish_scan(f"AI ARMED — synchronised to the last completed {timeframe} candle. Waiting for the next completed candle.")
                 return
             if candle_ms <= self.auto_demo_last_candle_ms:
-                self._auto_demo_finish_scan(f"RUNNING — no new completed {timeframe} candle. Last strategy signal: {analysis['signal']}.")
-                return
-            signal=analysis["signal"]
-            if signal == "FLAT":
-                self.auto_demo_last_candle_ms=candle_ms
-                self.log("INFO","AUTO DEMO",f"{symbol} {timeframe}: completed candle produced FLAT; no order.")
-                self._auto_demo_finish_scan(f"RUNNING — {symbol} {timeframe}: FLAT signal; waiting for the next completed candle.")
+                self._auto_demo_finish_scan(f"AI RUNNING — no new completed {timeframe} candle; no duplicate decision requested.")
                 return
             quote=self.ctrader_session.latest.get(symbol,{})
             stamp=quote.get("timestamp")
             age_ms=(int(time.time()*1000)-int(stamp)) if stamp else 10**12
             if quote.get("event_kind") != "market_update" or age_ms < -5000 or age_ms > 90000:
-                self.log("WARNING","AUTO DEMO",f"{symbol}: {signal} signal held because no verified fresh market update is available yet.")
-                self._auto_demo_finish_scan(f"RUNNING — {signal} signal held: waiting for a fresh live broker quote before deciding whether to enter.")
+                self._auto_demo_finish_scan("AI decision held: waiting for a fresh live broker quote.")
                 return
-            # Mark this completed candle only after the quote check. If a fresh
-            # live tick arrives later in the same candle, the signal can still
-            # be acted on once rather than being lost on the first stale scan.
-            self.auto_demo_last_candle_ms=candle_ms
-            contract=self.ctrader_session.full_symbols.get(symbol)
-            if contract is None:
-                self.stop_auto_demo(f"No broker contract metadata for {symbol}; automatic orders blocked.")
+            period_ms=TIMEFRAME_MS[timeframe]
+            now_ms=int(time.time()*1000)
+            closed=sorted([dict(b) for b in response.get("bars",[])
+                           if int(b.get("time_ms",-1))+period_ms <= now_ms], key=lambda b:int(b["time_ms"]))
+            model=self.ollama_model.currentText().strip()
+            if not self.ollama_connected or model not in self.ollama_models:
+                self.stop_auto_demo("Local Ollama model is no longer available; no order was sent.")
                 return
-            try:
-                sl_pips,tp_pips=atr_protection_pips(analysis["atr"],int(contract.pipPosition),1.5,2.0)
-                volume=float(self.auto_demo_volume.value())
-            except Exception as exc:
-                self.stop_auto_demo(f"Could not calculate valid broker protection: {exc}")
-                return
-            attempt=(f"AUTO DEMO: {symbol} {timeframe} {signal}; volume={volume:g} units; "
-                     f"SL={sl_pips:g} pips; TP={tp_pips:g} pips; candle={candle_ms}.")
-            self.store.log_demo_order(attempt)
-            self.demo_order_status.setText("AUTO DEMO: sending protected order after completed-candle signal…")
-            self.log("INFO","AUTO DEMO",attempt)
-            self._watch_broker_future("auto_order",self.ctrader_session.submit_market_order(symbol,signal,volume,sl_pips,tp_pips))
+            self.ai_pending_analysis={"analysis":analysis,"candle_ms":candle_ms,"symbol":symbol,"timeframe":timeframe}
+            self.auto_demo_state.setText(f"AI ANALYSING — {model} evaluating {symbol} {timeframe} completed candles…")
+            self.ai_trade_worker=AITradeDecisionWorker(model,symbol,timeframe,closed,dict(quote),self)
+            self.ai_trade_worker.succeeded.connect(self.on_ai_trade_decision)
+            self.ai_trade_worker.failed.connect(self.on_ai_trade_decision_failed)
+            self.ai_trade_worker.start()
             return
 
         if action == "auto_order":
@@ -1009,6 +1000,57 @@ class MainWindow(QMainWindow):
             if self.auto_demo_enabled:
                 self.auto_demo_state.setText("RUNNING — order response received; position will be reconciled from cTrader.")
             QTimer.singleShot(900,self.refresh_demo_positions)
+
+    def on_ai_trade_decision_failed(self, message):
+        pending=self.ai_pending_analysis or {}
+        self.ai_pending_analysis=None
+        self.auto_demo_last_candle_ms=pending.get("candle_ms",self.auto_demo_last_candle_ms)
+        self.log("ERROR","AI DEMO",f"AI decision failed; no order sent: {message}")
+        self._auto_demo_finish_scan(f"AI DECISION FAILED — no order sent: {message}")
+
+    def on_ai_trade_decision(self, decision):
+        pending=self.ai_pending_analysis or {}
+        self.ai_pending_analysis=None
+        if not self.auto_demo_enabled:
+            self.auto_demo_scan_busy=False
+            return
+        self.auto_demo_last_candle_ms=pending.get("candle_ms",self.auto_demo_last_candle_ms)
+        side=decision.get("decision")
+        confidence=int(decision.get("confidence",0))
+        reason=str(decision.get("reason",""))
+        summary=f"{side} · confidence {confidence}% · {reason}"
+        self.log("INFO","AI DECISION",summary)
+        if side == "WAIT":
+            self._auto_demo_finish_scan(f"AI WAIT — confidence {confidence}%. {reason}")
+            return
+        if side not in {"BUY","SELL"} or confidence < 65:
+            self._auto_demo_finish_scan(f"AI decision rejected: invalid direction or confidence below 65%. {summary}")
+            return
+        symbol=pending.get("symbol",self.auto_demo_symbol.currentText())
+        analysis=pending.get("analysis",{})
+        quote=self.ctrader_session.latest.get(symbol,{})
+        stamp=quote.get("timestamp")
+        age_ms=(int(time.time()*1000)-int(stamp)) if stamp else 10**12
+        if quote.get("event_kind") != "market_update" or age_ms < -5000 or age_ms > 90000:
+            self._auto_demo_finish_scan("AI signal expired before execution: no fresh broker quote.")
+            return
+        contract=self.ctrader_session.full_symbols.get(symbol)
+        if contract is None:
+            self.stop_auto_demo(f"No broker contract metadata for {symbol}; AI order blocked.")
+            return
+        try:
+            sl_pips,tp_pips=atr_protection_pips(analysis["atr"],int(contract.pipPosition),
+                float(decision["stop_atr_multiple"]),float(decision["reward_risk"]))
+            volume=float(self.auto_demo_volume.value())
+        except Exception as exc:
+            self.stop_auto_demo(f"AI protection calculation failed; no order sent: {exc}")
+            return
+        attempt=(f"AI DEMO: {symbol} {side}; confidence={confidence}%; volume={volume:g} units; "
+                 f"SL={sl_pips:g} pips; TP={tp_pips:g} pips; reason={reason}")
+        self.store.log_demo_order(attempt)
+        self.demo_order_status.setText("AI decision validated; sending protected order to cTrader DEMO…")
+        self.log("INFO","AI DEMO",attempt)
+        self._watch_broker_future("auto_order",self.ctrader_session.submit_market_order(symbol,side,volume,sl_pips,tp_pips))
 
     def on_demo_action_completed(self, action, response):
         if action.startswith("auto_"):

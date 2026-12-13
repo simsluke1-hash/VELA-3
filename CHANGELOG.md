@@ -22,3 +22,11 @@
 
 ## 3.0.1 — Initial VELA rebrand
 - Rebranded the recovered MT5 Auto Trader 1.4.2 desktop application while preserving the application data identity and tested functionality.
+
+## 3.2.1 AI DEMO integration (recovery update)
+- Replaced EMA/RSI directional entry signals with local Ollama BUY/SELL/WAIT decisions based on completed cTrader candles and a fresh broker quote.
+- Added strict JSON decision validation and bounded AI-proposed ATR stop / reward-risk values.
+- Added a background Qt worker for inference; AI errors fail closed and do not submit orders.
+- Retained the independent DEMO execution and account-protection gates.
+- Fixed frozen self-test handling so successful SystemExit(0) is not misreported as a failure.
+- Position volume remains fixed in cTrader units; autonomous position modification/closure is not included yet.
