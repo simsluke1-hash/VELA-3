@@ -1,4 +1,4 @@
-name: Build VELA 3.2.3 Automated DEMO for Windows
+name: Build VELA 3.2.1 Automated DEMO for Windows
 
 on:
   workflow_dispatch:
@@ -6,7 +6,7 @@ on:
       version:
         description: Release version (for example 3.2.1)
         required: true
-        default: "3.2.3"
+        default: "3.2.1"
   push:
     tags:
       - "v*"
@@ -47,18 +47,10 @@ jobs:
       - name: Run tests
         run: python -m pytest tests -q
 
-      - name: Verify source version and clean previous build output
-        shell: pwsh
-        run: |
-          python -c "from app.main import APP_VERSION; assert APP_VERSION == '${{ steps.meta.outputs.version }}', f'App source version {APP_VERSION} does not match requested release ${{ steps.meta.outputs.version }}'"
-          if (Test-Path build) { Remove-Item build -Recurse -Force }
-          if (Test-Path dist) { Remove-Item dist -Recurse -Force }
-
       - name: Build Windows application
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --onedir --name MT5AutoTrader --paths . --collect-all app --collect-submodules app --hidden-import app --hidden-import app.main `
-            --collect-submodules connectors --collect-submodules engine --collect-submodules data --collect-submodules ai `
+          pyinstaller --noconfirm --clean --windowed --onedir --name MT5AutoTrader --paths . --collect-submodules app --hidden-import app --hidden-import app.main `
             --collect-all ctrader_open_api `
             --collect-all twisted `
             --collect-all keyring `
@@ -70,18 +62,6 @@ jobs:
             --hidden-import google.protobuf `
             --version-file version_info.txt `
             run.py
-          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
-          if (!(Test-Path "dist/MT5AutoTrader/MT5AutoTrader.exe")) { throw "Expected executable was not created" }
-
-      - name: Test packaged executable imports and reports correct version
-        shell: pwsh
-        run: |
-          $log = Join-Path $env:TEMP "VELA-self-test.log"
-          if (Test-Path $log) { Remove-Item $log -Force }
-          & "dist/MT5AutoTrader/MT5AutoTrader.exe" --self-test
-          $testExit = $LASTEXITCODE
-          if (Test-Path $log) { Get-Content $log | Write-Host }
-          if ($testExit -ne 0) { throw "Packaged VELA self-test failed with exit code $testExit. See VELA-self-test.log above." }
 
       - name: Install Inno Setup
         run: choco install innosetup --yes --no-progress

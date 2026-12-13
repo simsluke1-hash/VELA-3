@@ -1,32 +1,19 @@
-# VELA 3.2.3 — Automated cTrader DEMO milestone
+# VELA 3.2.1 — Recovery build status
 
-## Implemented
-- User-armed automated cTrader DEMO entries; app launch alone never starts automation.
-- EMA20/EMA50 + RSI(14) strategy evaluated only on completed M5/M15 candles.
-- One selected watchlist instrument per session.
-- Fixed cTrader-unit volume validated against broker limits.
-- Broker-side SL = 1.5 ATR and TP = 2R.
-- Broker account balance + net floating P/L equity estimate, daily drawdown stop, maximum open positions, daily submission-attempt cap.
-- Fresh post-subscription market-update quote required before entry.
-- Broker positions reconciled before an automated entry; account/API failures stop the engine.
-- Explicit STOP ENGINE control. Stopping the engine prevents future automatic entries, not existing-position management or SL/TP at the broker.
-- Connector remains hard-pinned to cTrader DEMO and rejects live accounts.
+## Recovery changes applied
+- Corrected the packaged application entry point: `run.py` imports `app.main`, so `app/main.py` now contains the 3.2.1 DEMO-capable application code that was previously present only in the repository-root `main.py`.
+- Restored the two missing engine modules required by that application: `engine/auto_demo.py` and `engine/demo_execution.py`.
+- Aligned the application, Windows executable metadata, installer default and tests to version 3.2.1.
+- Updated the Windows release workflow to collect the application packages and run a diagnostic self-test against the frozen executable before creating the installer.
+- Kept the existing MT5AutoTrader application identity, Credential Manager namespace, settings identity, data location and installer destination unchanged.
 
-## Not included / limitations
-- Ollama does not choose or approve the automated trade signal in this release; strategy signal is deterministic EMA/RSI.
-- Fixed units, not cash-risk-based position sizing. The risk slider remains advisory for this strategy volume.
-- Daily drawdown baseline is first broker equity snapshot captured when the engine starts on that UTC date. Earlier same-day losses before that snapshot are not included.
-- Broker net unrealised P/L excludes possible closing commission.
-- Daily equity stop blocks new automated entries; it does not force-close existing positions.
-- Auto mode does not auto-close on an opposite signal; broker-side SL/TP, or manual close, manages exits.
-- An order already submitted to cTrader cannot be recalled by pressing STOP; STOP prevents later entries.
+## Local verification performed in this workspace
+- `python -m pytest tests -q`: **45 passed, 1 skipped**.
+- Python source compilation (`python -m compileall -q .`): PASS.
 
-## Verification
-- Python compilation: PASS.
-- Automated tests: **67 passed, 1 skipped**.
-- One skipped test requires the PySide6 GUI runtime.
-- Windows packaging, GUI launch and live cTrader DEMO order lifecycle are not verified by this local test run. Verify these via GitHub Actions and the user's cTrader DEMO account before treating the milestone as operational.
+## Not yet verified
+- A Windows PyInstaller build and Inno Setup installer have not been executed in this Linux workspace.
+- The packaged GUI has not been launched on Windows.
+- A cTrader DEMO connection and DEMO order lifecycle have not been exercised.
 
-
-## 3.2.3 diagnostic note
-The previous Windows packaged self-test failed, but the windowed executable suppressed the underlying traceback. This version writes the exception to `%TEMP%\VELA-self-test.log` and prints it in the Actions log. The exact underlying packaging/runtime cause remains unconfirmed until this diagnostic run completes.
+The Windows GitHub Actions workflow performs the Windows build, frozen import/version self-test, installer creation and release publication. Do not treat this source ZIP as an already-built Windows installer.

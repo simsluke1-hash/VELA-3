@@ -1,8 +1,8 @@
-# VELA 3.2.3 — Automated cTrader DEMO
+# VELA 3.2.1 — Automated cTrader DEMO
 
-VELA 3.2.3 is built from the user's verified MT5 Auto Trader 1.4.2 foundation and preserves the 3.0.1 VELA desktop application, the 3.1.0 manual DEMO execution path, the cTrader/Open API connector, data store, Ollama integration, historical-data tools, risk tools and original Windows packaging approach.
+VELA 3.2.1 is built from the user's verified MT5 Auto Trader 1.4.2 foundation and preserves the 3.0.1 VELA desktop application, the 3.1.0 manual DEMO execution path, the cTrader/Open API connector, data store, Ollama integration, historical-data tools, risk tools and original Windows packaging approach.
 
-## What 3.2.3 adds
+## What 3.2.1 adds
 
 - User-armed automated cTrader DEMO strategy execution.
 - EMA20/EMA50 trend with RSI(14) confirmation on completed M5 or M15 candles.
@@ -28,12 +28,8 @@ The app checks the account and broker positions on each scan, synchronises to th
 
 ## Build
 
-Use `.github/workflows/windows-release.yml` from GitHub Actions. The default version is `3.2.3`. The recovered PyInstaller and Inno Setup packaging approach is retained. The installer remains `VELA-Setup.exe`; the internal executable and Windows data/credential namespaces intentionally remain `MT5AutoTrader` to preserve the known-working installation and credentials.
+Use `.github/workflows/windows-release.yml` from GitHub Actions. The default version is `3.2.1`. The recovered PyInstaller and Inno Setup packaging approach is retained. The installer remains `VELA-Setup.exe`; the internal executable and Windows data/credential namespaces intentionally remain `MT5AutoTrader` to preserve the known-working installation and credentials.
 
 ## Verification status
 
 Local source verification: Python compilation passed; pytest reports **67 passed, 1 skipped**. The skipped GUI startup test requires the Windows/PySide6 desktop environment. This environment cannot authenticate to the user's cTrader account or run the Windows installer, so this release is not yet broker-verified. GitHub Actions must build it, then the user must test the complete order/SL/TP/close lifecycle on the cTrader DEMO account.
-
-
-## 3.2.3 build diagnostic change
-The frozen self-test now writes its full Python traceback to `%TEMP%\VELA-self-test.log`, and GitHub Actions prints that file if the packaged executable fails. This is intended to expose the actual hidden-windowed-executable failure rather than guessing at its cause. It is not claimed as a verified Windows fix until the workflow passes.

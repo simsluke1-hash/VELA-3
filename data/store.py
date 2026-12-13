@@ -145,11 +145,3 @@ class Store:
         sql += " ORDER BY id DESC LIMIT 1"
         with self.connect() as db:
             return db.execute(sql,args).fetchone()
-    def log_demo_order(self, message):
-        with self.connect() as db:
-            db.execute("INSERT INTO events(level,category,message) VALUES(?,?,?)", ("INFO", "DEMO_ORDER", message))
-
-    def count_demo_orders_today(self):
-        with self.connect() as db:
-            return int(db.execute("SELECT COUNT(*) FROM events WHERE category='DEMO_ORDER' AND date(created_at)=date('now')").fetchone()[0])
-

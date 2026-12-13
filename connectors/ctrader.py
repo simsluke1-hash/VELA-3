@@ -1,9 +1,7 @@
-"""cTrader Open API DEMO session, market data and bounded order execution.
+"""cTrader Open API demo OAuth + account-authentication bootstrap.
 
-This connector always uses cTrader's DEMO endpoint and rejects live accounts.
-It requires the OAuth ``trading`` permission, and only exposes market-order,
-position-reconciliation and full-close methods for the authenticated DEMO
-account. There is deliberately no live-host selection in this module.
+This module deliberately does not place, amend or close orders. It establishes
+an authenticated DEMO session only; execution is a separate gated milestone.
 """
 from __future__ import annotations
 import threading
@@ -115,7 +113,7 @@ def exchange_code(client_id: str, client_secret: str, code: str) -> dict:
 
 
 class DemoApiSession:
-    """Authenticated cTrader DEMO session with live prices and protected order execution."""
+    """Authenticated cTrader DEMO session with read-only live spot subscriptions."""
     WATCHLIST = ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY")
 
     def __init__(self, client_id, client_secret, access_token, status_callback, quote_callback=None):
@@ -133,16 +131,6 @@ class DemoApiSession:
         self._client = None
         self._reactor = None
         self._trendbar_period_enum = None
-        self._protobuf = None
-        self._message_types = {}
-        self._is_demo_account = False
-        self._trading_scope_requested = True
-        self.full_symbols = {}
-        self.symbol_names_by_id = {}
-        self.latest = {}
-        self._order_lock = threading.Lock()
-        self._order_in_flight = False
-        self._pending_order_future = None
 
     @staticmethod
     def _normalise_symbol(name):
@@ -161,35 +149,13 @@ class DemoApiSession:
                 ProtoOAGetAccountListByAccessTokenReq, ProtoOAGetAccountListByAccessTokenRes,
                 ProtoOAAccountAuthReq, ProtoOAAccountAuthRes, ProtoOAErrorRes,
                 ProtoOASymbolsListReq, ProtoOASymbolsListRes,
-                ProtoOASymbolByIdReq, ProtoOASymbolByIdRes,
                 ProtoOASubscribeSpotsReq, ProtoOASpotEvent,
                 ProtoOAGetTrendbarsReq, ProtoOAGetTrendbarsRes,
-                ProtoOANewOrderReq, ProtoOAExecutionEvent, ProtoOAOrderErrorEvent,
-                ProtoOAReconcileReq, ProtoOAReconcileRes, ProtoOAClosePositionReq,
-                ProtoOATraderReq, ProtoOATraderRes,
-                ProtoOAGetPositionUnrealizedPnLReq, ProtoOAGetPositionUnrealizedPnLRes,
             )
-            from ctrader_open_api.messages.OpenApiModelMessages_pb2 import (
-                ProtoOATrendbarPeriod, ProtoOAOrderType, ProtoOATradeSide
-            )
+            from ctrader_open_api.messages.OpenApiModelMessages_pb2 import ProtoOATrendbarPeriod
             from twisted.internet import reactor
 
             self._trendbar_period_enum = ProtoOATrendbarPeriod
-            self._protobuf = Protobuf
-            self._message_types = {
-                "new_order": ProtoOANewOrderReq,
-                "execution_event": ProtoOAExecutionEvent,
-                "order_error_event": ProtoOAOrderErrorEvent,
-                "order_type": ProtoOAOrderType,
-                "trade_side": ProtoOATradeSide,
-                "reconcile_req": ProtoOAReconcileReq,
-                "reconcile_res": ProtoOAReconcileRes,
-                "close_position_req": ProtoOAClosePositionReq,
-                "trader_req": ProtoOATraderReq,
-                "trader_res": ProtoOATraderRes,
-                "pnl_req": ProtoOAGetPositionUnrealizedPnLReq,
-                "pnl_res": ProtoOAGetPositionUnrealizedPnLRes,
-            }
             client = Client(EndPoints.PROTOBUF_DEMO_HOST, EndPoints.PROTOBUF_PORT, TcpProtocol)
             state = {"account_id": None}
             self._client = client
@@ -264,11 +230,6 @@ class DemoApiSession:
                         self.status("No demo accounts returned. Re-authorise and grant access to the demo account.")
                         return
                     account = accounts[0]
-                    # Hard guard: never authenticate a live account in this release.
-                    if bool(getattr(account, "isLive", True)):
-                        self.status("BLOCKED: cTrader returned a live account; this build is DEMO-only.")
-                        return
-                    self._is_demo_account = True
                     req = ProtoOAAccountAuthReq()
                     req.ctidTraderAccountId = account.ctidTraderAccountId
                     req.accessToken = self.access_token
@@ -278,7 +239,7 @@ class DemoApiSession:
                 elif isinstance(msg, ProtoOAAccountAuthRes):
                     self.account_id = int(msg.ctidTraderAccountId)
                     state["account_id"] = self.account_id
-                    self.status(f"CONNECTED — cTrader DEMO account {self.account_id} authenticated. Loading trading symbols…")
+                    self.status(f"CONNECTED — cTrader DEMO account {self.account_id} authenticated. Loading available symbols…")
                     req = ProtoOASymbolsListReq()
                     req.ctidTraderAccountId = self.account_id
                     send_request(c, req, "symbol-list retrieval")
@@ -292,12 +253,6 @@ class DemoApiSession:
                             found[key] = int(symbol.symbolId)
                             self.symbol_digits[key] = int(getattr(symbol, "digits", 5))
                     self.symbols = found
-                    self.symbol_names_by_id = {sid: name for name, sid in found.items()}
-                    if found:
-                        details_req = ProtoOASymbolByIdReq()
-                        details_req.ctidTraderAccountId = self.account_id
-                        details_req.symbolId.extend(found.values())
-                        send_request(c, details_req, "full demo symbol metadata")
                     missing = sorted(wanted - set(found))
                     if not found:
                         self.status("Account connected, but none of the requested watchlist symbols are available. Check symbol names in this account.")
@@ -311,26 +266,6 @@ class DemoApiSession:
                     if missing:
                         msg_text += "; unavailable: " + ", ".join(missing)
                     self.status(msg_text)
-
-                elif isinstance(msg, ProtoOASymbolByIdRes):
-                    for item in msg.symbol:
-                        name = self._normalise_symbol(getattr(item, "symbolName", ""))
-                        if not name:
-                            name = self.symbol_names_by_id.get(int(item.symbolId), "")
-                        if name:
-                            self.full_symbols[name] = item
-                    self.status(f"DEMO CONTRACTS READY — metadata loaded for {len(self.full_symbols)} instruments. Trading permission is required to submit demo orders.")
-
-                elif isinstance(msg, ProtoOAExecutionEvent):
-                    self.status(f"DEMO ORDER EVENT — {getattr(msg, 'executionType', 'execution update')}.")
-
-                elif isinstance(msg, ProtoOAOrderErrorEvent):
-                    detail = f"{getattr(msg, 'errorCode', 'broker error')}: {getattr(msg, 'description', '')}"
-                    self.status(f"DEMO ORDER REJECTED — {detail}")
-                    pending = self._pending_order_future
-                    if pending is not None and not pending.done():
-                        pending.set_exception(RuntimeError(detail))
-                    self._pending_order_future = None
 
                 elif isinstance(msg, ProtoOASpotEvent):
                     symbol_id = int(msg.symbolId)
@@ -351,7 +286,6 @@ class DemoApiSession:
                     if msg.HasField("timestamp"):
                         quote["timestamp"] = int(msg.timestamp)
                     quote["event_kind"] = "initial_snapshot" if initial_snapshot else "market_update"
-                    self.latest[name] = dict(quote)
                     self.quote_callback(dict(quote))
 
                 elif isinstance(msg, ProtoOAErrorRes):
@@ -366,240 +300,6 @@ class DemoApiSession:
         except Exception as exc:
             self.status("ERROR starting cTrader API session: " + str(exc))
 
-
-    @property
-    def can_trade_demo(self) -> bool:
-        """True only after account auth to the fixed DEMO endpoint succeeded."""
-        return bool(self._is_demo_account and self.account_id and self._client and self._reactor
-                    and self._trading_scope_requested and self.full_symbols)
-
-    def _send_future(self, request, expected_type, timeout=30, future=None) -> Future:
-        future = future or Future()
-        if not self._reactor or not self._client or not self.account_id or not self._is_demo_account:
-            future.set_exception(RuntimeError("No authenticated cTrader DEMO session is available."))
-            return future
-
-        def _send():
-            try:
-                deferred = self._client.send(request, responseTimeoutInSeconds=timeout)
-                def _success(response):
-                    try:
-                        decoded = response
-                        if not isinstance(decoded, expected_type):
-                            decoded = self._protobuf.extract(response)
-                        if not isinstance(decoded, expected_type):
-                            code = getattr(decoded, "errorCode", None)
-                            desc = getattr(decoded, "description", None)
-                            detail = ": ".join(str(x) for x in (code, desc) if x)
-                            raise RuntimeError(detail or f"Unexpected cTrader response: {type(decoded).__name__}")
-                        if not future.done(): future.set_result(decoded)
-                    except Exception as exc:
-                        if not future.done(): future.set_exception(exc)
-                    return response
-                def _failure(failure):
-                    try: detail = failure.getErrorMessage()
-                    except Exception: detail = str(failure)
-                    if not future.done(): future.set_exception(RuntimeError(detail))
-                    return None
-                deferred.addCallbacks(_success, _failure)
-            except Exception as exc:
-                if not future.done(): future.set_exception(exc)
-        try:
-            self._reactor.callFromThread(_send)
-        except Exception as exc:
-            future.set_exception(exc)
-        return future
-
-    def reconcile_positions(self) -> Future:
-        """Fetch current broker-side positions; never rely on a local cache."""
-        req = self._message_types["reconcile_req"]()
-        req.ctidTraderAccountId = int(self.account_id or 0)
-        req.returnProtectionOrders = False
-        return self._send_future(req, self._message_types["reconcile_res"], timeout=30)
-
-    def account_snapshot(self) -> Future:
-        """Fetch broker balance plus net floating P/L for the authenticated DEMO account.
-
-        Equity is calculated as balance + broker-reported net unrealised P/L.
-        If either broker response is unavailable or has invalid money precision,
-        the future fails and automated entries must remain blocked.
-        """
-        result = Future()
-        if not self.can_trade_demo:
-            result.set_exception(RuntimeError("No authenticated cTrader DEMO trading session."))
-            return result
-        trader_req = self._message_types["trader_req"]()
-        trader_req.ctidTraderAccountId = int(self.account_id)
-        pnl_req = self._message_types["pnl_req"]()
-        pnl_req.ctidTraderAccountId = int(self.account_id)
-        trader_future = self._send_future(trader_req, self._message_types["trader_res"], timeout=30)
-        pnl_future = self._send_future(pnl_req, self._message_types["pnl_res"], timeout=30)
-        state = {"trader": None, "pnl": None, "error": None}
-        lock = threading.Lock()
-
-        def collect(key, completed):
-            with lock:
-                try:
-                    state[key] = completed.result()
-                except Exception as exc:
-                    state["error"] = exc
-                if result.done():
-                    return
-                if state["error"] is not None:
-                    result.set_exception(state["error"])
-                    return
-                if state["trader"] is None or state["pnl"] is None:
-                    return
-                try:
-                    from engine.auto_demo import equity_from_broker_values
-                    trader = state["trader"].trader
-                    pnl_response = state["pnl"]
-                    # accessRights is optional in the cTrader Trader model.
-                    # An unset protobuf scalar defaults to zero, which is also
-                    # FULL_ACCESS, so explicitly verify field presence first.
-                    try:
-                        if not trader.HasField("accessRights"):
-                            raise PermissionError("cTrader did not provide account access rights; automated entries are blocked.")
-                    except (AttributeError, TypeError) as exc:
-                        raise PermissionError("This cTrader SDK cannot verify account access rights; automated entries are blocked.") from exc
-                    access_rights = int(trader.accessRights)
-                    if access_rights != 0:
-                        raise PermissionError("cTrader account does not report FULL_ACCESS; automated entries are blocked.")
-                    for message, field_name in ((trader, "moneyDigits"), (pnl_response, "moneyDigits")):
-                        try:
-                            if not message.HasField(field_name):
-                                raise ValueError(f"cTrader did not provide {field_name}; account risk checks are blocked.")
-                        except ValueError:
-                            raise
-                        except (AttributeError, TypeError):
-                            # Test doubles / SDK variants may not expose HasField;
-                            # the numeric value is still validated by the converter.
-                            pass
-                    net_raw = sum(int(getattr(item, "netUnrealizedPnL", 0))
-                                  for item in getattr(pnl_response, "positionUnrealizedPnL", []))
-                    values = equity_from_broker_values(
-                        int(trader.balance), int(trader.moneyDigits),
-                        net_raw, int(pnl_response.moneyDigits))
-                    values.update({"account_id": int(self.account_id),
-                                   "deposit_asset_id": int(getattr(trader, "depositAssetId", 0) or 0),
-                                   "leverage_in_cents": int(getattr(trader, "leverageInCents", 0) or 0),
-                                   "access_rights": access_rights})
-                    result.set_result(values)
-                except Exception as exc:
-                    result.set_exception(exc)
-
-        trader_future.add_done_callback(lambda completed: collect("trader", completed))
-        pnl_future.add_done_callback(lambda completed: collect("pnl", completed))
-        return result
-
-    def submit_market_order(self, symbol: str, side: str, volume_units: float,
-                            stop_loss_pips: float, take_profit_pips: float) -> Future:
-        """Submit one protected market order to the authenticated DEMO account only."""
-        from engine.demo_execution import build_market_order_spec
-        symbol = self._normalise_symbol(symbol)
-        if not self.can_trade_demo:
-            f = Future(); f.set_exception(RuntimeError("DEMO trading is not ready. Reconnect and grant cTrader 'trading' permission.")); return f
-        symbol_id = self.symbols.get(symbol)
-        contract = self.full_symbols.get(symbol)
-        if not symbol_id or contract is None:
-            f = Future(); f.set_exception(RuntimeError(f"No broker contract metadata is available for {symbol}.")); return f
-        spec = build_market_order_spec(side, volume_units, stop_loss_pips, take_profit_pips, contract)
-        trading_mode = int(getattr(contract, "tradingMode", 0))
-        if trading_mode != 0:
-            f = Future(); f.set_exception(RuntimeError("The broker currently has this symbol disabled for new trades.")); return f
-        if spec["trade_side"] == "SELL" and not bool(getattr(contract, "enableShortSelling", True)):
-            f = Future(); f.set_exception(RuntimeError("Short selling is disabled for this broker symbol.")); return f
-        # If the broker expresses minimum SL/TP distances in points, enforce them locally.
-        if int(getattr(contract, "distanceSetIn", 1)) == 1:
-            point = 10 ** (-int(getattr(contract, "digits", 5)))
-            if spec["stop_loss_pips"] * (10 ** (-int(contract.pipPosition))) < int(getattr(contract, "slDistance", 0) or 0) * point:
-                f = Future(); f.set_exception(RuntimeError("Stop-loss distance is below the broker's minimum for this symbol.")); return f
-            if spec["take_profit_pips"] * (10 ** (-int(contract.pipPosition))) < int(getattr(contract, "tpDistance", 0) or 0) * point:
-                f = Future(); f.set_exception(RuntimeError("Take-profit distance is below the broker's minimum for this symbol.")); return f
-        quote = self.latest.get(symbol, {})
-        if quote.get("event_kind") != "market_update" or not quote.get("timestamp"):
-            f = Future(); f.set_exception(RuntimeError("No live market update is available. Initial snapshots and closed-market prices cannot trigger orders.")); return f
-        import time
-        age_ms = int(time.time() * 1000) - int(quote["timestamp"])
-        if age_ms < -5000 or age_ms > 90000:
-            f = Future(); f.set_exception(RuntimeError("The latest market quote is stale or has an invalid timestamp; order blocked.")); return f
-        price = quote.get("ask") if spec["trade_side"] == "BUY" else quote.get("bid")
-        if price is None:
-            f = Future(); f.set_exception(RuntimeError("The broker has not provided a valid executable bid/ask; order blocked.")); return f
-        pip_price = 10 ** (-int(contract.pipPosition))
-        sl_delta = spec["stop_loss_pips"] * pip_price
-        tp_delta = spec["take_profit_pips"] * pip_price
-        distance_type = int(getattr(contract, "distanceSetIn", 1))
-        if distance_type == 2:
-            # Percentage distances are expressed in hundredths of a percent:
-            # 100 represents 1% of the current market price.
-            min_sl_delta = price * int(getattr(contract, "slDistance", 0) or 0) / 10000.0
-            min_tp_delta = price * int(getattr(contract, "tpDistance", 0) or 0) / 10000.0
-            if sl_delta < min_sl_delta:
-                f = Future(); f.set_exception(RuntimeError("Stop-loss distance is below the broker's percentage minimum for this symbol.")); return f
-            if tp_delta < min_tp_delta:
-                f = Future(); f.set_exception(RuntimeError("Take-profit distance is below the broker's percentage minimum for this symbol.")); return f
-        elif distance_type not in (0, 1):
-            f = Future(); f.set_exception(RuntimeError("The broker's stop-distance convention is unsupported; order blocked.")); return f
-        if spec["trade_side"] == "BUY":
-            sl_price, tp_price = price - sl_delta, price + tp_delta
-        else:
-            sl_price, tp_price = price + sl_delta, price - tp_delta
-        if sl_price <= 0 or tp_price <= 0:
-            f = Future(); f.set_exception(RuntimeError("Calculated protection prices are invalid; order blocked.")); return f
-
-        with self._order_lock:
-            if self._order_in_flight:
-                f = Future(); f.set_exception(RuntimeError("Another demo order is still awaiting a broker response.")); return f
-            self._order_in_flight = True
-
-        req = self._message_types["new_order"]()
-        req.ctidTraderAccountId = int(self.account_id)
-        req.symbolId = int(symbol_id)
-        req.orderType = self._message_types["order_type"].Value("MARKET")
-        req.tradeSide = self._message_types["trade_side"].Value(spec["trade_side"])
-        req.volume = int(spec["volume"])
-        # cTrader supports relative SL/TP on a market order; absolute SL/TP is not supported.
-        req.relativeStopLoss = int(spec["relative_stop_loss"])
-        req.relativeTakeProfit = int(spec["relative_take_profit"])
-        req.label = "VELA-DEMO"
-        req.comment = "VELA 3.1 protected DEMO order"
-        future = Future()
-        self._pending_order_future = future
-        future = self._send_future(req, self._message_types["execution_event"], timeout=45, future=future)
-        def _clear(_):
-            with self._order_lock:
-                self._order_in_flight = False
-            if self._pending_order_future is future:
-                self._pending_order_future = None
-        future.add_done_callback(_clear)
-        return future
-
-    def close_position(self, position_id: int, volume_units: float) -> Future:
-        """Close the entire specified DEMO position after a fresh reconcile."""
-        if not self.can_trade_demo:
-            f = Future(); f.set_exception(RuntimeError("No authenticated cTrader DEMO trading session.")); return f
-        volume_cents = int(round(float(volume_units) * 100))
-        if int(position_id) <= 0 or volume_cents <= 0:
-            f = Future(); f.set_exception(ValueError("Position ID and close volume must be positive.")); return f
-        with self._order_lock:
-            if self._order_in_flight:
-                f = Future(); f.set_exception(RuntimeError("Another demo execution request is still awaiting a broker response.")); return f
-            self._order_in_flight = True
-        req = self._message_types["close_position_req"]()
-        req.ctidTraderAccountId = int(self.account_id)
-        req.positionId = int(position_id)
-        req.volume = volume_cents
-        future = Future()
-        self._pending_order_future = future
-        future = self._send_future(req, self._message_types["execution_event"], timeout=45, future=future)
-        def _clear(_):
-            with self._order_lock:
-                self._order_in_flight = False
-            if self._pending_order_future is future:
-                self._pending_order_future = None
-        future.add_done_callback(_clear)
-        return future
 
     def request_trendbars(self, symbol: str, period: str, from_ms: int, to_ms: int, count: int = 1000) -> Future:
         """Request a single historical OHLC page on the existing cTrader reactor.

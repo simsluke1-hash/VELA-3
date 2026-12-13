@@ -1,11 +1,6 @@
-## 3.2.3 — Windows packaged self-test diagnostics
-- Log frozen import/self-test exceptions to a temporary file so windowed PyInstaller builds do not hide the real traceback.
-- GitHub Actions prints the diagnostic log on failure.
-- Explicitly collect internal connectors, engine, data and AI packages.
-
 # Changelog
 
-## 3.2.2 — Automated cTrader DEMO
+## 3.2.1 — Automated cTrader DEMO
 - Added explicitly armed automated order entry on cTrader DEMO.
 - Added deterministic EMA20/EMA50 + RSI(14) strategy using completed M5/M15 bars.
 - Added fixed broker-validated volume, ATR 1.5x protective stop and 2R target.
