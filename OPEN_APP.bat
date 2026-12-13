@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title MT5 Auto Trader
+title VELA
 if not exist ".venv\Scripts\python.exe" (
     echo First-time setup has not completed. Double-click SETUP_AND_RUN.bat.
     echo.

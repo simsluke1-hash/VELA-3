@@ -1,10 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title MT5 Auto Trader - Setup
+title VELA - Setup
 
 echo ==========================================
-echo        MT5 AUTO TRADER - FIRST SETUP
+echo        VELA - FIRST SETUP
 echo ==========================================
 echo.
 
@@ -36,7 +36,7 @@ if errorlevel 1 goto failed
 if errorlevel 1 goto failed
 
 echo.
-echo Setup complete. Starting MT5 Auto Trader...
+echo Setup complete. Starting VELA...
 ".venv\Scripts\python.exe" run.py
 if errorlevel 1 goto failed
 exit /b 0

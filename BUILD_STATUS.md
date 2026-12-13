@@ -1,11 +1,11 @@
-# Build status — 1.4.2
+# VELA build status — 3.0.1
 
-- Historical-data provider: Dukascopy Downloader 1.1.0 (BID/ASK source archive; midpoint OHLC imported to SQLite).
-- Supported chart/history intervals: M1, M5, M15, H1, H4, D1. M5/M15 are resampled from M1; H4 from H1.
-- Downloads are resumable using the downloader's local manifest and Parquet files.
-- Historical source files are stored outside the install directory under `%LOCALAPPDATA%\MT5AutoTrader\historical_sources\dukascopy`.
-- cTrader remains the account/authentication and live-price source. Historical Dukascopy prices are not broker-execution prices.
-- Ollama local AI integration is retained.
+- Rebranded desktop window, sidebar, navigation, OAuth callback page, installer, executable file properties and release asset.
+- Preserved the tested MT5 Auto Trader 1.4.2 application modules and build architecture.
+- Preserved cTrader read-only connectivity, local Ollama risk analysis, Dukascopy history, SQLite store, risk controls and backtesting.
+- Installer remains an in-place upgrade using the original AppId and install directory.
+- Internal executable name remains `MT5AutoTrader.exe` for updater and install compatibility.
+- Existing user data, settings and cTrader secrets remain in their original locations.
 - Automated order submission remains disabled.
 
-Validation required on Windows: install/build, live Dukascopy data download, pause/resume, SQLite import, actual available history range, Ollama API response, GUI startup.
+Validation in this packaging workspace: Python compilation and pytest. Windows build and installed-app checks are still required through GitHub Actions and the user's PC.

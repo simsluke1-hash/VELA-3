@@ -1,4 +1,4 @@
 VSVersionInfo(
-  ffi=FixedFileInfo(filevers=(1,4,2,0), prodvers=(1,4,2,0), mask=0x3f, flags=0x0, OS=0x4, fileType=0x1, subtype=0x0, date=(0,0)),
-  kids=[StringFileInfo([StringTable('040904B0',[StringStruct('CompanyName','MT5 Auto Trader'),StringStruct('FileDescription','MT5 Auto Trader Desktop'),StringStruct('FileVersion','1.4.2'),StringStruct('InternalName','MT5AutoTrader'),StringStruct('OriginalFilename','MT5AutoTrader.exe'),StringStruct('ProductName','MT5 Auto Trader'),StringStruct('ProductVersion','1.4.2')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])]
+  ffi=FixedFileInfo(filevers=(3,0,1,0), prodvers=(3,0,1,0), mask=0x3f, flags=0x0, OS=0x4, fileType=0x1, subtype=0x0, date=(0,0)),
+  kids=[StringFileInfo([StringTable('040904B0',[StringStruct('CompanyName','VELA Intelligent Trading Systems'),StringStruct('FileDescription','VELA Intelligent Trading Systems'),StringStruct('FileVersion','3.0.1'),StringStruct('InternalName','MT5AutoTrader'),StringStruct('OriginalFilename','MT5AutoTrader.exe'),StringStruct('ProductName','VELA - Intelligent Trading Systems'),StringStruct('ProductVersion','3.0.1')])]),VarFileInfo([VarStruct('Translation',[1033,1200])])]
 )

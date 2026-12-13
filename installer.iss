@@ -1,8 +1,8 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "1.4.2"
+  #define MyAppVersion "3.0.1"
 #endif
-#define MyAppName "MT5 Auto Trader"
-#define MyAppPublisher "MT5 Auto Trader"
+#define MyAppName "VELA - Intelligent Trading Systems"
+#define MyAppPublisher "VELA Intelligent Trading Systems"
 #define MyAppExeName "MT5AutoTrader.exe"
 
 [Setup]
@@ -15,7 +15,7 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=dist
-OutputBaseFilename=MT5AutoTrader-Setup
+OutputBaseFilename=VELA-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -23,18 +23,18 @@ CloseApplications=yes
 RestartApplications=yes
 CloseApplicationsFilter=MT5AutoTrader.exe
 UninstallDisplayIcon={app}\{#MyAppExeName}
-SetupIconFile=assets\mt5auto.ico
+SetupIconFile=assets\vela.ico
 ArchitecturesInstallIn64BitMode=x64
 
 [Files]
 Source: "dist\MT5AutoTrader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\MT5 Auto Trader"; Filename: "{app}\{#MyAppExeName}"
-Name: "{autodesktop}\MT5 Auto Trader"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\VELA"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autodesktop}\VELA"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: checkedonce
+Name: "desktopicon"; Description: "Create a VELA desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: checkedonce
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch MT5 Auto Trader"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch VELA"; Flags: nowait postinstall skipifsilent

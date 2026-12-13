@@ -44,7 +44,7 @@ class DukascopyHistoryWorker(QThread):
             except ImportError as exc:
                 raise RuntimeError(
                     "The Dukascopy historical-data component is missing from this installation. "
-                    "Install the latest MT5 Auto Trader package and try again."
+                    "Install the latest VELA package and try again."
                 ) from exc
 
             source_tf, resample_rule = source_plan(self.timeframe)

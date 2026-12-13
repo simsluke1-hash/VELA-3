@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 APP_DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "MT5AutoTrader"
 CONFIG_PATH = APP_DATA_DIR / "update_config.json"
 BUNDLED_CONFIG_PATH = Path(__file__).resolve().parents[1] / "updates" / "update_config.json"
-USER_AGENT = "MT5-Auto-Trader-Updater/1.4.2"
+USER_AGENT = "VELA-Updater/3.0.1"
 MAX_INSTALLER_BYTES = 250 * 1024 * 1024
 
 
@@ -82,9 +82,9 @@ def download_and_launch_update(result: dict) -> Path:
     expected = str(result.get("sha256", "")).lower()
     if not url.startswith("https://") or len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
         raise ValueError("The update URL or SHA-256 digest is invalid.")
-    target_dir = Path(tempfile.gettempdir()) / "MT5AutoTraderUpdates"
+    target_dir = Path(tempfile.gettempdir()) / "VELAUpdates"
     target_dir.mkdir(parents=True, exist_ok=True)
-    installer = target_dir / "MT5AutoTrader-Setup.exe"
+    installer = target_dir / "VELA-Setup.exe"
     temp_file = installer.with_suffix(".download")
     digest = hashlib.sha256()
     total = 0

@@ -23,8 +23,8 @@ from data.history_config import SUPPORTED_TIMEFRAMES
 from app.dukascopy_worker import DukascopyHistoryWorker
 from app.ollama_worker import OllamaWorker
 
-APP_TITLE = "MT5 Auto Trader"
-APP_VERSION = "1.4.2"
+APP_TITLE = "VELA"
+APP_VERSION = "3.0.1"
 WATCHLIST = ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY")
 
 DARK_STYLE = r"""
@@ -110,8 +110,8 @@ class MetricCard(QFrame):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"{APP_TITLE} — Trading Terminal")
-        icon_path=resource_path("assets/mt5auto.ico")
+        self.setWindowTitle(f"{APP_TITLE} — Intelligent Trading Systems")
+        icon_path=resource_path("assets/vela.ico")
         if icon_path.exists(): self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(1540, 960); self.setMinimumSize(1180, 760)
         self.store=Store(); self.settings=QSettings("MT5AutoTrader","MT5AutoTrader")
@@ -138,15 +138,17 @@ class MainWindow(QMainWindow):
         root=QWidget(); self.setCentralWidget(root); row=QHBoxLayout(root); row.setContentsMargins(0,0,0,0); row.setSpacing(0)
         self.sidebar=self.panel("sidebar"); self.sidebar.setFixedWidth(218)
         sl=QVBoxLayout(self.sidebar); sl.setContentsMargins(14,20,14,16); sl.setSpacing(8)
-        brand=QHBoxLayout(); logo=QLabel(); logo_path=resource_path("assets/mt5auto.png")
+        brand=QHBoxLayout(); logo=QLabel(); logo_path=resource_path("assets/vela.png")
         if logo_path.exists(): logo.setPixmap(QPixmap(str(logo_path)).scaled(43,43,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
         else: logo.setText("↗"); logo.setObjectName("accent"); logo.setStyleSheet("font-size:31pt;font-weight:900")
-        brandname=QLabel("MT5\nAUTO TRADER"); brandname.setStyleSheet("font-size:12pt;font-weight:850;letter-spacing:1px;color:#f3f8ff")
-        brand.addWidget(logo); brand.addWidget(brandname); brand.addStretch(); sl.addLayout(brand)
-        ver=QLabel(f"PROFESSIONAL TERMINAL  •  v{APP_VERSION}"); ver.setObjectName("muted"); ver.setStyleSheet("font-size:8pt;letter-spacing:.6px"); sl.addWidget(ver)
+        brandname=QLabel("VELA"); brandname.setStyleSheet("font-size:19pt;font-weight:900;letter-spacing:2px;color:#f3f8ff")
+        brandcopy=QVBoxLayout(); brandcopy.setSpacing(0); brandcopy.addWidget(brandname)
+        tagline=QLabel("INTELLIGENT TRADING SYSTEMS"); tagline.setStyleSheet("font-size:6.5pt;font-weight:750;letter-spacing:.55px;color:#d5b56f")
+        brandcopy.addWidget(tagline); brand.addWidget(logo); brand.addLayout(brandcopy); brand.addStretch(); sl.addLayout(brand)
+        ver=QLabel(f"RESEARCH TERMINAL  •  v{APP_VERSION}"); ver.setObjectName("muted"); ver.setStyleSheet("font-size:8pt;letter-spacing:.6px"); sl.addWidget(ver)
         sl.addSpacing(20)
         self.stack=QStackedWidget()
-        nav_items=[("⌂","Dashboard"),("⌁","Markets"),("⇄","cTrader connection"),("▦","Data Centre"),("✧","AI & Ollama"),("◈","Risk & settings"),("▤","Backtesting"),("◷","Activity log")]
+        nav_items=[("⌂","Command Centre"),("⌁","Market Intelligence"),("⇄","Connectivity"),("▦","Data Centre"),("✧","AI Intelligence"),("◈","Risk Controls"),("▤","Strategy Lab"),("◷","Activity Log")]
         for idx,(icon,label) in enumerate(nav_items):
             b=QPushButton(f"{icon}    {label}"); b.setObjectName("nav"); b.setMinimumHeight(43); b.setProperty("active",idx==0); b.clicked.connect(lambda checked=False,i=idx:self.navigate(i))
             self.nav_buttons.append(b); sl.addWidget(b)
@@ -160,7 +162,7 @@ class MainWindow(QMainWindow):
 
         content=QWidget(); cl=QVBoxLayout(content); cl.setContentsMargins(21,17,21,15); cl.setSpacing(13)
         top=self.panel("topbar"); th=QHBoxLayout(top); th.setContentsMargins(19,13,19,13); th.setSpacing(9)
-        titles=QVBoxLayout(); titles.setSpacing(2); self.page_title=QLabel("Dashboard"); self.page_title.setObjectName("pageTitle")
+        titles=QVBoxLayout(); titles.setSpacing(2); self.page_title=QLabel("Command Centre"); self.page_title.setObjectName("pageTitle")
         self.page_subtitle=QLabel("Market overview, connection health and risk controls."); self.page_subtitle.setObjectName("muted")
         titles.addWidget(self.page_title); titles.addWidget(self.page_subtitle); th.addLayout(titles); th.addStretch()
         self.connection_badge=QLabel("●  NOT CONNECTED"); self.connection_badge.setObjectName("warning"); self.connection_badge.setStyleSheet("padding:9px 12px;border:1px solid #6d5732;border-radius:8px;background:#241e17")
@@ -180,14 +182,14 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         for i,b in enumerate(self.nav_buttons):
             b.setProperty("active",i==index); b.style().unpolish(b); b.style().polish(b)
-        titles=[("Dashboard","Account access, market quotes, data freshness and risk controls."),
-                ("Markets","Time-stamped quote monitor and saved price history."),
-                ("Broker connection","Secure read-only connection to your cTrader demo account."),
-                ("Historical Data Centre","Download, resume and inspect local OHLC history from cTrader."),
-                ("AI & Ollama","Run a private local model and request bounded risk analysis."),
-                ("Risk & settings","Configure your hard risk ceiling and account protection limits."),
-                ("Backtesting","Run research backtests on imported historical OHLC data."),
-                ("Activity log","Application events, broker messages and diagnostics.")]
+        titles=[("Command Centre","Account access, market quotes, data freshness and risk controls."),
+                ("Market Intelligence","Time-stamped quote monitor and saved price history."),
+                ("Connectivity","Secure read-only connection to your cTrader demo account."),
+                ("Data Centre","Download, resume and inspect local OHLC history."),
+                ("AI Intelligence","Run a private local model and request bounded risk analysis."),
+                ("Risk Controls","Configure your hard risk ceiling and account protection limits."),
+                ("Strategy Lab","Run research backtests on imported historical OHLC data."),
+                ("Activity Log","Application events, broker messages and diagnostics.") ]
         self.page_title.setText(titles[index][0]); self.page_subtitle.setText(titles[index][1])
 
     def _build_pages(self):
@@ -795,7 +797,7 @@ class MainWindow(QMainWindow):
                 z.writestr('settings.json',json.dumps({k:self.settings.value(k) for k in self.settings.allKeys()},indent=2,default=str))
                 for item in (APP_DATA_DIR/"imports").glob('*'):
                     if item.is_file():z.write(item,f"imports/{item.name}")
-                z.writestr('BACKUP_INFO.txt',f"MT5 Auto Trader {APP_VERSION} backup\nCreated: {datetime.now().isoformat()}\nContains journal, saved quotes, imported CSVs and settings. API credentials remain in Windows Credential Manager and are not included.")
+                z.writestr('BACKUP_INFO.txt',f"VELA {APP_VERSION} backup\nCreated: {datetime.now().isoformat()}\nContains journal, saved quotes, imported CSVs and settings. API credentials remain in Windows Credential Manager and are not included.")
             self.log("INFO","BACKUP",f"Backup created: {path}"); QMessageBox.information(self,"Backup complete",f"Backup created successfully:\n\n{path}\n\nAPI credentials are not included.")
         except Exception as exc:QMessageBox.critical(self,"Backup failed",str(exc))
 
