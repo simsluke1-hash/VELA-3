@@ -1,4 +1,4 @@
-# Automated DEMO rules — VELA 3.2.0
+# Automated DEMO rules — VELA 3.2.1
 
 | Rule | Current behaviour |
 |---|---|

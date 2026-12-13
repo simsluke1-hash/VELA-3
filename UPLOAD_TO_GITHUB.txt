@@ -1,0 +1,11 @@
+VELA 3.2.1 recovery package
+
+Upload instructions:
+1. Extract this ZIP.
+2. In GitHub, open simsluke1-hash/VELA-3 on branch main.
+3. Replace the repository contents with the contents of this extracted folder. Ensure .github/workflows/windows-release.yml is included.
+4. Commit the changes to main.
+5. Open Actions and run Build VELA 3.2.1 Automated DEMO for Windows, branch main, version 3.2.1.
+6. Wait for all steps to pass. The workflow publishes VELA-Setup.exe and latest.json only after tests, executable self-test and installer build succeed.
+
+Important: Local verification was performed on Linux. The Windows PyInstaller executable, installer, GUI startup and real cTrader DEMO order lifecycle still require GitHub Actions and a user-side DEMO account verification. Do not use a live account.

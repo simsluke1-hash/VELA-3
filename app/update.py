@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 APP_DATA_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "MT5AutoTrader"
 CONFIG_PATH = APP_DATA_DIR / "update_config.json"
 BUNDLED_CONFIG_PATH = Path(__file__).resolve().parents[1] / "updates" / "update_config.json"
-USER_AGENT = "VELA-Updater/3.0.1"
+USER_AGENT = "VELA-Updater/3.2.1"
 MAX_INSTALLER_BYTES = 250 * 1024 * 1024
 
 

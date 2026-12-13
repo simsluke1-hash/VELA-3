@@ -23,3 +23,10 @@ def test_upgrade_keeps_existing_user_identity_and_data_paths():
     assert 'DefaultDirName={localappdata}\\Programs\\MT5AutoTrader' in installer
     assert '"MT5AutoTrader.exe"' in updater
     assert 'target_dir / "VELA-Setup.exe"' in updater
+
+
+def test_windows_file_properties_match_release_version():
+    version_info = (ROOT / "version_info.txt").read_text(encoding="utf-8")
+    assert "filevers=(3,2,1,0), prodvers=(3,2,1,0)" in version_info
+    assert "FileVersion','3.2.1'" in version_info
+    assert "ProductVersion','3.2.1'" in version_info
