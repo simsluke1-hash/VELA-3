@@ -1,4 +1,4 @@
-# VELA 3.2.2 — Automated cTrader DEMO milestone
+# VELA 3.2.3 — Automated cTrader DEMO milestone
 
 ## Implemented
 - User-armed automated cTrader DEMO entries; app launch alone never starts automation.
@@ -26,3 +26,7 @@
 - Automated tests: **67 passed, 1 skipped**.
 - One skipped test requires the PySide6 GUI runtime.
 - Windows packaging, GUI launch and live cTrader DEMO order lifecycle are not verified by this local test run. Verify these via GitHub Actions and the user's cTrader DEMO account before treating the milestone as operational.
+
+
+## 3.2.3 diagnostic note
+The previous Windows packaged self-test failed, but the windowed executable suppressed the underlying traceback. This version writes the exception to `%TEMP%\VELA-self-test.log` and prints it in the Actions log. The exact underlying packaging/runtime cause remains unconfirmed until this diagnostic run completes.

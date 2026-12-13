@@ -1,3 +1,8 @@
+## 3.2.3 — Windows packaged self-test diagnostics
+- Log frozen import/self-test exceptions to a temporary file so windowed PyInstaller builds do not hide the real traceback.
+- GitHub Actions prints the diagnostic log on failure.
+- Explicitly collect internal connectors, engine, data and AI packages.
+
 # Changelog
 
 ## 3.2.2 — Automated cTrader DEMO
