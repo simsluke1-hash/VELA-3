@@ -25,7 +25,7 @@ from app.dukascopy_worker import DukascopyHistoryWorker
 from app.ollama_worker import OllamaWorker
 
 APP_TITLE = "VELA"
-APP_VERSION = "3.2.2"
+APP_VERSION = "3.2.3"
 WATCHLIST = ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY")
 
 DARK_STYLE = r"""
