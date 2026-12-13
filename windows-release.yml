@@ -1,12 +1,12 @@
-name: Build VELA 3.2 Automated DEMO for Windows
+name: Build VELA 3.2.1 Automated DEMO for Windows
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version (for example 3.2.0)
+        description: Release version (for example 3.2.1)
         required: true
-        default: "3.2.0"
+        default: "3.2.1"
   push:
     tags:
       - "v*"
@@ -50,7 +50,7 @@ jobs:
       - name: Build Windows application
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --windowed --onedir --name MT5AutoTrader `
+          pyinstaller --noconfirm --clean --windowed --onedir --name MT5AutoTrader --paths . --collect-submodules app --hidden-import app --hidden-import app.main `
             --collect-all ctrader_open_api `
             --collect-all twisted `
             --collect-all keyring `

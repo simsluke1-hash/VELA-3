@@ -7,7 +7,7 @@ def test_vela_branding_and_release_artifact_are_aligned():
     workflow = (ROOT / ".github" / "workflows" / "windows-release.yml").read_text(encoding="utf-8")
     installer = (ROOT / "installer.iss").read_text(encoding="utf-8")
     assert 'APP_TITLE = "VELA"' in main
-    assert 'APP_VERSION = "3.2.0"' in main
+    assert 'APP_VERSION = "3.2.1"' in main
     assert 'OutputBaseFilename=VELA-Setup' in installer
     assert 'dist/VELA-Setup.exe' in workflow
     assert 'releases/latest/download/VELA-Setup.exe' in workflow

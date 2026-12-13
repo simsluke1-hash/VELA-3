@@ -1,6 +1,6 @@
 # Changelog
 
-## 3.2.0 — Automated cTrader DEMO
+## 3.2.1 — Automated cTrader DEMO
 - Added explicitly armed automated order entry on cTrader DEMO.
 - Added deterministic EMA20/EMA50 + RSI(14) strategy using completed M5/M15 bars.
 - Added fixed broker-validated volume, ATR 1.5x protective stop and 2R target.

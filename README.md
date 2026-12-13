@@ -1,8 +1,8 @@
-# VELA 3.2.0 — Automated cTrader DEMO
+# VELA 3.2.1 — Automated cTrader DEMO
 
-VELA 3.2.0 is built from the user's verified MT5 Auto Trader 1.4.2 foundation and preserves the 3.0.1 VELA desktop application, the 3.1.0 manual DEMO execution path, the cTrader/Open API connector, data store, Ollama integration, historical-data tools, risk tools and original Windows packaging approach.
+VELA 3.2.1 is built from the user's verified MT5 Auto Trader 1.4.2 foundation and preserves the 3.0.1 VELA desktop application, the 3.1.0 manual DEMO execution path, the cTrader/Open API connector, data store, Ollama integration, historical-data tools, risk tools and original Windows packaging approach.
 
-## What 3.2.0 adds
+## What 3.2.1 adds
 
 - User-armed automated cTrader DEMO strategy execution.
 - EMA20/EMA50 trend with RSI(14) confirmation on completed M5 or M15 candles.
@@ -28,7 +28,7 @@ The app checks the account and broker positions on each scan, synchronises to th
 
 ## Build
 
-Use `.github/workflows/windows-release.yml` from GitHub Actions. The default version is `3.2.0`. The recovered PyInstaller and Inno Setup packaging approach is retained. The installer remains `VELA-Setup.exe`; the internal executable and Windows data/credential namespaces intentionally remain `MT5AutoTrader` to preserve the known-working installation and credentials.
+Use `.github/workflows/windows-release.yml` from GitHub Actions. The default version is `3.2.1`. The recovered PyInstaller and Inno Setup packaging approach is retained. The installer remains `VELA-Setup.exe`; the internal executable and Windows data/credential namespaces intentionally remain `MT5AutoTrader` to preserve the known-working installation and credentials.
 
 ## Verification status
 
