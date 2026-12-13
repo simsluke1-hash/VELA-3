@@ -19,12 +19,13 @@ from app.update import check_for_update, download_and_launch_update
 from app.market_state import quote_age_label, market_feed_label
 from engine.backtest import run_backtest
 from engine.risk import RiskSettings, adaptive_risk_pct
+from engine.auto_demo import analyse_closed_bars, atr_protection_pips, daily_drawdown_pct, TIMEFRAME_MS
 from data.history_config import SUPPORTED_TIMEFRAMES
 from app.dukascopy_worker import DukascopyHistoryWorker
 from app.ollama_worker import OllamaWorker
 
 APP_TITLE = "VELA"
-APP_VERSION = "3.0.1"
+APP_VERSION = "3.2.2"
 WATCHLIST = ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY")
 
 DARK_STYLE = r"""
@@ -68,6 +69,11 @@ QScrollBar::handle:vertical { background:#29435e; min-height:30px; border-radius
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height:0; }
 """
 
+
+class BrokerActionBridge(QObject):
+    completed = Signal(str, object)
+    failed = Signal(str, str)
+
 class BrokerConnectWorker(QObject):
     status = Signal(str); authorize = Signal(str); finished = Signal(); quote = Signal(dict); session_ready = Signal(object)
     def __init__(self, client_id, client_secret):
@@ -75,7 +81,7 @@ class BrokerConnectWorker(QObject):
     def run(self):
         try:
             callback=OAuthCallbackServer(); callback.start()
-            self.authorize.emit(build_authorize_url(self.client_id, "accounts"))
+            self.authorize.emit(build_authorize_url(self.client_id, "trading"))
             self.status.emit("Waiting for cTrader permission in your browser…")
             code=callback.wait(180)
             self.status.emit("Permission received; exchanging authorisation code…")
@@ -122,13 +128,16 @@ class MainWindow(QMainWindow):
         self.chart_symbol="XAUUSD"; self.connected=False; self.account_id=None; self.nav_buttons=[]
         self.ctrader_session=None; self.history_worker=None; self.ollama_worker=None
         self.ollama_connected=False; self.ollama_models=[]; self.ollama_version="Not detected"
+        self.current_demo_positions=[]; self.demo_execution_busy=False; self.execution_bridge=BrokerActionBridge(); self.execution_bridge.completed.connect(self.on_demo_action_completed); self.execution_bridge.failed.connect(self.on_demo_action_failed)
+        self.auto_demo_enabled=False; self.auto_demo_scan_busy=False; self.auto_demo_last_candle_ms=None; self.auto_demo_equity=None
         self.setStyleSheet(DARK_STYLE)
         self._build_shell()
         self._build_pages()
-        self.log("INFO","SYSTEM",f"Version {APP_VERSION} started. Read-only cTrader demo market data; order execution is disabled.")
+        self.log("INFO","SYSTEM",f"Version {APP_VERSION} started. cTrader DEMO execution only; manual and user-armed automated strategy execution are available. Live-account routing is not present.")
         self.log_timer=QTimer(self); self.log_timer.timeout.connect(self.refresh_log); self.log_timer.start(2500)
         self.chart_refresh_timer=QTimer(self); self.chart_refresh_timer.setSingleShot(True); self.chart_refresh_timer.setInterval(300); self.chart_refresh_timer.timeout.connect(self.refresh_price_chart)
         self.freshness_timer=QTimer(self); self.freshness_timer.timeout.connect(self.refresh_feed_state); self.freshness_timer.start(5000)
+        self.auto_demo_timer=QTimer(self); self.auto_demo_timer.setInterval(15000); self.auto_demo_timer.timeout.connect(self.scan_auto_demo)
         self.restore_quotes()
 
     def panel(self, name="panel"):
@@ -148,7 +157,7 @@ class MainWindow(QMainWindow):
         ver=QLabel(f"RESEARCH TERMINAL  •  v{APP_VERSION}"); ver.setObjectName("muted"); ver.setStyleSheet("font-size:8pt;letter-spacing:.6px"); sl.addWidget(ver)
         sl.addSpacing(20)
         self.stack=QStackedWidget()
-        nav_items=[("⌂","Command Centre"),("⌁","Market Intelligence"),("⇄","Connectivity"),("▦","Data Centre"),("✧","AI Intelligence"),("◈","Risk Controls"),("▤","Strategy Lab"),("◷","Activity Log")]
+        nav_items=[("⌂","Command Centre"),("⌁","Market Intelligence"),("⇄","Connectivity"),("↗","Demo Trading"),("▦","Data Centre"),("✧","AI Intelligence"),("◈","Risk Controls"),("▤","Strategy Lab"),("◷","Activity Log")]
         for idx,(icon,label) in enumerate(nav_items):
             b=QPushButton(f"{icon}    {label}"); b.setObjectName("nav"); b.setMinimumHeight(43); b.setProperty("active",idx==0); b.clicked.connect(lambda checked=False,i=idx:self.navigate(i))
             self.nav_buttons.append(b); sl.addWidget(b)
@@ -157,7 +166,7 @@ class MainWindow(QMainWindow):
         storage_title=QLabel("LOCAL DATA"); storage_title.setObjectName("eyebrow")
         storage_text=QLabel("Journal, quotes and backups\nstored on this PC"); storage_text.setObjectName("muted"); storage_text.setWordWrap(True)
         storage_l.addWidget(storage_title); storage_l.addWidget(storage_text); sl.addWidget(storage)
-        foot=QLabel("DEMO FIRST  •  EXECUTION LOCKED"); foot.setObjectName("muted"); foot.setStyleSheet("font-size:8pt;letter-spacing:.5px;padding:8px 2px")
+        foot=QLabel("DEMO ONLY  •  LIVE ROUTING DISABLED"); foot.setObjectName("muted"); foot.setStyleSheet("font-size:8pt;letter-spacing:.5px;padding:8px 2px")
         sl.addWidget(foot); row.addWidget(self.sidebar)
 
         content=QWidget(); cl=QVBoxLayout(content); cl.setContentsMargins(21,17,21,15); cl.setSpacing(13)
@@ -174,7 +183,7 @@ class MainWindow(QMainWindow):
         self.footer=self.panel("topbar"); fl=QHBoxLayout(self.footer); fl.setContentsMargins(14,8,14,8); fl.setSpacing(10)
         self.footer_dot=QLabel("●"); self.footer_dot.setObjectName("warning")
         self.footer_status=QLabel("Waiting for cTrader demo connection"); self.footer_status.setObjectName("muted")
-        self.footer_mode=QLabel("READ ONLY"); self.footer_mode.setObjectName("warning")
+        self.footer_mode=QLabel("DEMO LOCKED"); self.footer_mode.setObjectName("warning")
         fl.addWidget(self.footer_dot); fl.addWidget(self.footer_status); fl.addStretch(); fl.addWidget(self.footer_mode)
         cl.addWidget(self.footer); row.addWidget(content,1)
 
@@ -184,7 +193,7 @@ class MainWindow(QMainWindow):
             b.setProperty("active",i==index); b.style().unpolish(b); b.style().polish(b)
         titles=[("Command Centre","Account access, market quotes, data freshness and risk controls."),
                 ("Market Intelligence","Time-stamped quote monitor and saved price history."),
-                ("Connectivity","Secure read-only connection to your cTrader demo account."),
+                ("Connectivity","Secure cTrader DEMO connection and trading permission."),
                 ("Data Centre","Download, resume and inspect local OHLC history."),
                 ("AI Intelligence","Run a private local model and request bounded risk analysis."),
                 ("Risk Controls","Configure your hard risk ceiling and account protection limits."),
@@ -194,9 +203,9 @@ class MainWindow(QMainWindow):
 
     def _build_pages(self):
         self.dashboard_page=self.dashboard_tab(); self.markets_page=self.markets_tab(); self.broker_page=self.broker_tab()
-        self.data_centre_page=self.data_centre_tab(); self.ollama_page=self.ollama_tab()
+        self.demo_trading_page=self.demo_trading_tab(); self.data_centre_page=self.data_centre_tab(); self.ollama_page=self.ollama_tab()
         self.settings_page=self.settings_tab(); self.backtest_page=self.backtest_tab(); self.journal_page=self.journal_tab()
-        for page in (self.dashboard_page,self.markets_page,self.broker_page,self.data_centre_page,
+        for page in (self.dashboard_page,self.markets_page,self.broker_page,self.demo_trading_page,self.data_centre_page,
                      self.ollama_page,self.settings_page,self.backtest_page,self.journal_page):
             self.stack.addWidget(page)
 
@@ -218,7 +227,7 @@ class MainWindow(QMainWindow):
         self.metric_connection=MetricCard("Broker / account","DEMO OFFLINE","cTrader demo authentication")
         self.metric_watch=MetricCard("Markets monitored","04","XAUUSD · EURUSD · GBPUSD · USDJPY")
         self.metric_quotes=MetricCard("Last quote","—","Last price timestamp, not receipt time")
-        self.metric_mode=MetricCard("Execution mode","READ ONLY","No orders can be submitted in this release")
+        self.metric_mode=MetricCard("Execution mode","DEMO LOCKED","Manual orders available after DEMO trading authorisation")
         for i,m in enumerate((self.metric_connection,self.metric_watch,self.metric_quotes,self.metric_mode)):
             m.setMinimumHeight(105); metrics.addWidget(m,0,i)
         for i in range(4): metrics.setColumnStretch(i,1)
@@ -242,7 +251,7 @@ class MainWindow(QMainWindow):
         chart.setMinimumWidth(600); chart.setMinimumHeight(410); main_row.addWidget(chart,7)
 
         side=QVBoxLayout(); side.setSpacing(13)
-        account,al=self._section("BROKER / ACCOUNT","Authenticated account details only. Financial metrics are not requested by the current read-only build.")
+        account,al=self._section("BROKER / ACCOUNT","Account identity and broker connectivity. Trading permissions are confirmed separately from the market-data feed.")
         self.account_id_label=QLabel("Account ID  —"); self.account_id_label.setObjectName("statusText")
         self.account_type_label=QLabel("cTrader DEMO account"); self.account_type_label.setObjectName("positive")
         self.account_data_note=QLabel("Balance, equity, margin and open positions are not loaded. No figures are estimated or fabricated."); self.account_data_note.setObjectName("muted"); self.account_data_note.setWordWrap(True)
@@ -255,7 +264,7 @@ class MainWindow(QMainWindow):
         self.health_broker=QLabel("●  cTrader connection     Not connected"); self.health_broker.setObjectName("warning")
         self.health_feed=QLabel("●  Market data             Waiting"); self.health_feed.setObjectName("warning")
         self.health_storage=QLabel("●  Local storage             Available"); self.health_storage.setObjectName("positive")
-        self.health_execution=QLabel("●  Order execution          Disabled / read only"); self.health_execution.setObjectName("warning")
+        self.health_execution=QLabel("●  Order execution          DEMO only · awaiting trading authorisation"); self.health_execution.setObjectName("warning")
         for item in (self.health_broker,self.health_feed,self.health_storage,self.health_execution): hl.addWidget(item)
         side.addWidget(health,1)
         main_row.addLayout(side,3); l.addLayout(main_row,3)
@@ -263,8 +272,8 @@ class MainWindow(QMainWindow):
         lower=QHBoxLayout(); lower.setSpacing(13)
         watch,wl=self._section("MARKET WATCH","Bid, ask, spread and quote age. Initial cTrader snapshots are not counted as live ticks.")
         self.quote_table=self._make_quote_table(); wl.addWidget(self.quote_table); lower.addWidget(watch,7)
-        ops,ol=self._section("TRADING & PERFORMANCE","This release is market-data only. Order execution and trading-history retrieval are not active.")
-        self.positions_note=QLabel("OPEN POSITIONS\nNot queried\n\nThe account is authenticated, but position data is not requested by this build. This does not mean the account has zero positions.")
+        ops,ol=self._section("TRADING & PERFORMANCE","Broker-reconciled DEMO positions and actual account P/L are displayed when the DEMO trading session is authorised.")
+        self.positions_note=QLabel("OPEN POSITIONS\nNot yet queried\n\nConnect cTrader DEMO to reconcile positions from the broker.")
         self.positions_note.setObjectName("muted"); self.positions_note.setWordWrap(True); self.positions_note.setStyleSheet("padding:13px;background:#0b1726;border:1px solid #1c3047;border-radius:9px")
         ol.addWidget(self.positions_note)
         self.performance_note=QLabel("PERFORMANCE METRICS\nNot available\n\nWin rate, profit factor and P/L will only appear after actual trade history is retrieved and reconciled.")
@@ -387,7 +396,9 @@ class MainWindow(QMainWindow):
             self.health_broker.setObjectName("positive" if self.connected else "warning")
             self.health_feed.setText("●  Market data             "+feed_short)
             self.health_feed.setObjectName("positive" if live else "warning")
-            self.health_execution.setText("●  Order execution          Disabled / read only")
+            demo_ready = bool(self.ctrader_session and self.ctrader_session.can_trade_demo)
+            self.health_execution.setText("●  Order execution          DEMO only · authorised" if demo_ready else "●  Order execution          DEMO only · locked")
+            self.health_execution.setObjectName("positive" if demo_ready else "warning")
             for lab in (self.health_broker,self.health_feed,self.health_execution):
                 lab.style().unpolish(lab); lab.style().polish(lab)
         for symbol, meta in self.quote_meta.items():
@@ -398,12 +409,17 @@ class MainWindow(QMainWindow):
                     cells[4].setText(age)
         if hasattr(self,"footer_status"):
             self.footer_status.setText(("cTrader demo authenticated" if self.connected else "Not connected")+"  •  "+feed_short)
+            demo_ready = bool(self.ctrader_session and self.ctrader_session.can_trade_demo)
+            self.footer_mode.setText("DEMO EXECUTION" if demo_ready else "DEMO LOCKED")
+            self.metric_mode.set_value("DEMO READY" if demo_ready else "DEMO LOCKED")
+            self.metric_mode.set_hint("Manually confirmed orders · live routing disabled" if demo_ready else "Trading authorisation / symbol contracts not ready")
+            self.update_demo_execution_ui()
             self.footer_dot.setObjectName("positive" if live else ("warning" if self.connected else "negative"))
             self.footer_dot.style().unpolish(self.footer_dot); self.footer_dot.style().polish(self.footer_dot)
 
     def broker_tab(self):
         w=QWidget(); l=QVBoxLayout(w); l.setContentsMargins(2,2,8,12); l.setSpacing(13)
-        p,pl=self._section("cTRADER OPEN API","Connect using your approved cTrader Open API application. This release requests accounts-only permission.")
+        p,pl=self._section("cTRADER OPEN API — DEMO ONLY","VELA requests cTrader's trading permission, but this build connects only to the cTrader DEMO gateway and rejects live accounts.")
         form=QFormLayout(); self.client_id=QLineEdit(); self.client_id.setPlaceholderText("cTrader Open API Client ID")
         self.client_secret=QLineEdit(); self.client_secret.setEchoMode(QLineEdit.EchoMode.Password); self.client_secret.setPlaceholderText("cTrader Open API Client Secret")
         try:
@@ -413,10 +429,49 @@ class MainWindow(QMainWindow):
         except Exception:pass
         form.addRow("Client ID",self.client_id); form.addRow("Client Secret",self.client_secret); pl.addLayout(form)
         uri=QLabel("Redirect URI:  http://127.0.0.1:8765/callback"); uri.setObjectName("accent"); uri.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse); pl.addWidget(uri)
-        self.connect_btn=QPushButton("AUTHORISE cTRADER DEMO ACCOUNT"); self.connect_btn.setObjectName("primary"); self.connect_btn.clicked.connect(self.connect_ctrader); pl.addWidget(self.connect_btn)
-        self.broker_status=QLabel("Not connected. No orders can be placed from this release."); self.broker_status.setWordWrap(True); self.broker_status.setObjectName("muted"); pl.addWidget(self.broker_status); l.addWidget(p)
-        sec,sl=self._section("SECURITY & PERMISSIONS","Credentials and OAuth tokens are stored in Windows Credential Manager. The Client Secret is never written to the app database or backup.")
-        sl.addWidget(QLabel("The current authorisation scope is accounts-only. Market quotes are read-only. Trading permissions, order submission, modification and closure are not implemented.")); l.addWidget(sec); l.addStretch()
+        self.connect_btn=QPushButton("AUTHORISE cTRADER DEMO TRADING"); self.connect_btn.setObjectName("primary"); self.connect_btn.clicked.connect(self.connect_ctrader); pl.addWidget(self.connect_btn)
+        self.broker_status=QLabel("Not connected. Trading actions remain disabled until cTrader DEMO authorisation and broker contract metadata are ready."); self.broker_status.setWordWrap(True); self.broker_status.setObjectName("muted"); pl.addWidget(self.broker_status); l.addWidget(p)
+        sec,sl=self._section("PERMISSIONS & ENVIRONMENT","The OAuth request uses scope=trading. That permission is required for orders. VELA still pins its transport to cTrader's DEMO host and filters out live accounts before account authentication.")
+        sl.addWidget(QLabel("You must approve the updated permission in cTrader. Existing accounts-only authorisation is insufficient; reconnect and grant trading permission. This build has no live endpoint selection or live-account fallback.")); l.addWidget(sec); l.addStretch()
+        return self._scroll_page(w)
+
+    def demo_trading_tab(self):
+        w=QWidget(); l=QVBoxLayout(w); l.setContentsMargins(2,2,8,12); l.setSpacing(13)
+        banner,bl=self._section("cTRADER DEMO EXECUTION","Live market prices and broker order execution through the cTrader DEMO gateway. No live-account endpoint exists in this build.")
+        self.demo_execution_state=QLabel("LOCKED — connect and grant cTrader trading permission"); self.demo_execution_state.setObjectName("warning"); bl.addWidget(self.demo_execution_state)
+        env=QLabel("DEMO ROUTING ONLY: all orders are sent to cTrader's demo endpoint; live accounts are rejected."); env.setObjectName("accent"); bl.addWidget(env); l.addWidget(banner)
+
+        auto,al=self._section("AUTOMATED STRATEGY — DEMO ONLY","EMA 20 / EMA 50 trend with RSI(14) confirmation. Signals are evaluated on completed cTrader candles only. ATR protection uses the existing backtest defaults: 1.5 ATR stop and 2R target.")
+        auto_form=QFormLayout()
+        self.auto_demo_symbol=QComboBox(); self.auto_demo_symbol.addItems(WATCHLIST)
+        self.auto_demo_timeframe=QComboBox(); self.auto_demo_timeframe.addItems(["M5","M15"])
+        self.auto_demo_volume=QDoubleSpinBox(); self.auto_demo_volume.setRange(0.01,10000000); self.auto_demo_volume.setDecimals(2); self.auto_demo_volume.setSingleStep(100); self.auto_demo_volume.setValue(1000); self.auto_demo_volume.setSuffix(" units")
+        auto_form.addRow("Instrument",self.auto_demo_symbol); auto_form.addRow("Signal timeframe",self.auto_demo_timeframe); auto_form.addRow("Fixed order volume",self.auto_demo_volume); al.addLayout(auto_form)
+        auto_buttons=QHBoxLayout(); self.auto_demo_start_btn=QPushButton("START AUTOMATED DEMO"); self.auto_demo_start_btn.setObjectName("primary"); self.auto_demo_start_btn.clicked.connect(self.start_auto_demo)
+        self.auto_demo_stop_btn=QPushButton("STOP ENGINE"); self.auto_demo_stop_btn.setObjectName("danger"); self.auto_demo_stop_btn.setEnabled(False); self.auto_demo_stop_btn.clicked.connect(lambda:self.stop_auto_demo("Stopped by user."))
+        auto_buttons.addWidget(self.auto_demo_start_btn); auto_buttons.addWidget(self.auto_demo_stop_btn); auto_buttons.addStretch(); al.addLayout(auto_buttons)
+        self.auto_demo_state=QLabel("STOPPED — no automated orders will be sent."); self.auto_demo_state.setObjectName("warning"); self.auto_demo_state.setWordWrap(True); al.addWidget(self.auto_demo_state)
+        self.auto_demo_account=QLabel("Account equity: not loaded. Daily equity protection is unavailable until broker account data is received."); self.auto_demo_account.setObjectName("muted"); self.auto_demo_account.setWordWrap(True); al.addWidget(self.auto_demo_account)
+        auto_note=QLabel("The strategy is deterministic EMA20/EMA50 + RSI14; Ollama remains advisory and does not generate orders in this release. Volume is fixed in cTrader units, not sized from a cash-risk percentage. The daily equity-loss stop uses the first broker equity snapshot captured when the engine starts on each UTC date; it cannot include losses before that snapshot. Maximum positions and daily trade attempts are enforced before new entries. Orders include broker-side SL/TP. Starting the engine authorises unattended entries on this DEMO account until you stop it. Stop prevents future entries but does not close existing positions.")
+        auto_note.setObjectName("warning"); auto_note.setWordWrap(True); al.addWidget(auto_note); l.addWidget(auto)
+
+        ticket,tl=self._section("MANUAL MARKET ORDER","Manual BUY/SELL ticket. Size is in cTrader units. Both protection distances are mandatory.")
+        form=QFormLayout()
+        self.demo_symbol=QComboBox(); self.demo_symbol.addItems(WATCHLIST)
+        self.demo_volume=QDoubleSpinBox(); self.demo_volume.setRange(0.01,10000000); self.demo_volume.setDecimals(2); self.demo_volume.setSingleStep(100); self.demo_volume.setValue(1000); self.demo_volume.setSuffix(" units")
+        self.demo_sl=QDoubleSpinBox(); self.demo_sl.setRange(0.1,100000); self.demo_sl.setDecimals(1); self.demo_sl.setValue(20); self.demo_sl.setSuffix(" pips")
+        self.demo_tp=QDoubleSpinBox(); self.demo_tp.setRange(0.1,100000); self.demo_tp.setDecimals(1); self.demo_tp.setValue(40); self.demo_tp.setSuffix(" pips")
+        form.addRow("Instrument",self.demo_symbol); form.addRow("Volume",self.demo_volume); form.addRow("Stop loss",self.demo_sl); form.addRow("Take profit",self.demo_tp); tl.addLayout(form)
+        buttons=QHBoxLayout(); self.demo_buy_btn=QPushButton("BUY — DEMO"); self.demo_buy_btn.setObjectName("primary"); self.demo_buy_btn.clicked.connect(lambda:self.submit_demo_order("BUY"))
+        self.demo_sell_btn=QPushButton("SELL — DEMO"); self.demo_sell_btn.setObjectName("danger"); self.demo_sell_btn.clicked.connect(lambda:self.submit_demo_order("SELL"))
+        for b in (self.demo_buy_btn,self.demo_sell_btn): b.setEnabled(False)
+        buttons.addWidget(self.demo_buy_btn); buttons.addWidget(self.demo_sell_btn); tl.addLayout(buttons)
+        self.demo_order_status=QLabel("No demo orders submitted in this session."); self.demo_order_status.setObjectName("muted"); self.demo_order_status.setWordWrap(True); tl.addWidget(self.demo_order_status); l.addWidget(ticket)
+        positions,pl=self._section("BROKER-RECONCILED OPEN POSITIONS","Positions are fetched from cTrader. Select a row to close the entire remaining position.")
+        actions=QHBoxLayout(); self.demo_refresh_btn=QPushButton("Refresh positions"); self.demo_refresh_btn.clicked.connect(self.refresh_demo_positions); self.demo_close_btn=QPushButton("CLOSE SELECTED POSITION"); self.demo_close_btn.setObjectName("danger"); self.demo_close_btn.clicked.connect(self.close_selected_demo_position); self.demo_close_btn.setEnabled(False)
+        actions.addWidget(self.demo_refresh_btn); actions.addWidget(self.demo_close_btn); actions.addStretch(); pl.addLayout(actions)
+        self.demo_positions=QTableWidget(0,7); self.demo_positions.setHorizontalHeaderLabels(["POSITION ID","SYMBOL","SIDE","VOLUME (UNITS)","ENTRY","STOP LOSS","TAKE PROFIT"]); self.demo_positions.verticalHeader().setVisible(False); self.demo_positions.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers); self.demo_positions.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows); self.demo_positions.setSelectionMode(QTableWidget.SelectionMode.SingleSelection); self.demo_positions.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch); self.demo_positions.setMinimumHeight(220); self.demo_positions.itemSelectionChanged.connect(lambda:self.demo_close_btn.setEnabled(self.demo_positions.currentRow()>=0 and self._demo_session_ready()))
+        pl.addWidget(self.demo_positions); l.addWidget(positions,1)
         return self._scroll_page(w)
 
     def data_centre_tab(self):
@@ -639,13 +694,13 @@ class MainWindow(QMainWindow):
         # immediately during window construction.
         self.risk_preview=QLabel("MAXIMUM RISK  0.25%   •   EXAMPLE SCALED RISK —")
         self.risk_preview.setObjectName("warning"); self.risk_preview.setWordWrap(True)
-        self.risk_hint=QLabel("Illustrative rules-based scaling only. No live strategy signal or order execution is active.")
+        self.risk_hint=QLabel("Advisory risk scaling only. These values do not calculate an exact cash loss for the manual DEMO ticket.")
         self.risk_hint.setObjectName("muted"); self.risk_hint.setWordWrap(True)
         self.risk_slider.valueChanged.connect(self.update_risk_display)
         rpl.addWidget(self.risk_value); rpl.addWidget(self.risk_slider)
         rpl.addWidget(self.risk_preview); rpl.addWidget(self.risk_hint)
         rpl.addWidget(QLabel("Allowed range: 0.05%–1.00%, in 0.05% increments.")); l.addWidget(rp)
-        limits,ll=self._section("ACCOUNT PROTECTION LIMITS","Saved for the future execution milestone; not currently enforced against broker orders.")
+        limits,ll=self._section("ACCOUNT PROTECTION LIMITS","Automated DEMO entries check the broker-reported account equity, daily drawdown, maximum simultaneous positions and daily trade cap before placing an order.")
         lf=QFormLayout(); self.daily_loss=QDoubleSpinBox(); self.daily_loss.setRange(.1,3); self.daily_loss.setSingleStep(.1); self.daily_loss.setValue(1.0); self.daily_loss.setSuffix(" %")
         self.max_positions=QSpinBox(); self.max_positions.setRange(1,3); self.max_positions.setValue(1)
         self.max_trades=QSpinBox(); self.max_trades.setRange(1,20); self.max_trades.setValue(8)
@@ -673,6 +728,369 @@ class MainWindow(QMainWindow):
         b=QPushButton("Refresh activity"); b.clicked.connect(self.refresh_log); pl.addWidget(b); l.addWidget(p,1)
         return self._scroll_page(w)
 
+    def _demo_session_ready(self):
+        return bool(self.connected and self.ctrader_session and self.ctrader_session.can_trade_demo)
+
+    def update_demo_execution_ui(self):
+        ready = self._demo_session_ready()
+        for name in ("demo_buy_btn", "demo_sell_btn"):
+            widget = getattr(self, name, None)
+            if widget: widget.setEnabled(ready and not self.demo_execution_busy)
+        refresh_widget = getattr(self, "demo_refresh_btn", None)
+        if refresh_widget: refresh_widget.setEnabled(ready and not self.demo_execution_busy)
+        auto_start = getattr(self, "auto_demo_start_btn", None)
+        if auto_start: auto_start.setEnabled(ready and not self.auto_demo_enabled)
+        auto_stop = getattr(self, "auto_demo_stop_btn", None)
+        if auto_stop: auto_stop.setEnabled(bool(ready and self.auto_demo_enabled))
+        if hasattr(self, "demo_execution_state"):
+            self.demo_execution_state.setText("READY — cTrader DEMO authenticated; manual and automated demo execution available" if ready else "LOCKED — connect and grant cTrader trading permission; DEMO contract data must load")
+            self.demo_execution_state.setObjectName("positive" if ready else "warning")
+            self.demo_execution_state.style().unpolish(self.demo_execution_state); self.demo_execution_state.style().polish(self.demo_execution_state)
+        if hasattr(self, "demo_close_btn"):
+            self.demo_close_btn.setEnabled(ready and not self.demo_execution_busy and self.demo_positions.currentRow() >= 0)
+
+    def _watch_broker_future(self, action, future):
+        def done(completed):
+            try: self.execution_bridge.completed.emit(action, completed.result())
+            except Exception as exc: self.execution_bridge.failed.emit(action, str(exc))
+        future.add_done_callback(done)
+
+    def refresh_demo_positions(self):
+        if not self._demo_session_ready():
+            if hasattr(self, "demo_order_status"):
+                self.demo_order_status.setText("Positions unavailable: authorise cTrader DEMO with trading permission first.")
+            return
+        self.demo_refresh_btn.setEnabled(False)
+        self.demo_order_status.setText("Requesting broker-side open positions…")
+        self._watch_broker_future("reconcile", self.ctrader_session.reconcile_positions())
+
+    def _position_rows(self, response):
+        rows=[]
+        name_by_id=getattr(self.ctrader_session,"symbol_names_by_id",{})
+        for position in getattr(response,"position",[]):
+            trade=getattr(position,"tradeData",None)
+            if trade is None: continue
+            side="BUY" if int(getattr(trade,"tradeSide",0))==1 else "SELL"
+            symbol=name_by_id.get(int(getattr(trade,"symbolId",0)),str(getattr(trade,"symbolId","?")))
+            rows.append({"id":int(position.positionId),"symbol":symbol,"side":side,
+                         "volume":int(trade.volume)/100.0,"entry":float(getattr(position,"price",0) or 0),
+                         "sl":float(getattr(position,"stopLoss",0) or 0),"tp":float(getattr(position,"takeProfit",0) or 0)})
+        return rows
+
+    def submit_demo_order(self, side):
+        if not self._demo_session_ready():
+            QMessageBox.warning(self,"DEMO trading locked","Connect to cTrader DEMO and grant trading permission first."); return
+        symbol=self.demo_symbol.currentText(); volume=self.demo_volume.value(); sl=self.demo_sl.value(); tp=self.demo_tp.value()
+        answer=QMessageBox.question(self,"Confirm cTrader DEMO order",
+            f"Submit a MARKET {side} order to your cTrader DEMO account?\n\n"
+            f"Instrument: {symbol}\nVolume: {volume:g} units\nStop loss: {sl:g} pips\nTake profit: {tp:g} pips\n\n"
+            "The order will be sent only to the cTrader DEMO gateway. This cannot be undone once filled.",
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes: return
+        self.demo_execution_busy=True; self.update_demo_execution_ui()
+        self.demo_order_status.setText("Checking broker positions and daily trade cap before sending…")
+        self._pending_demo_order={"side":side,"symbol":symbol,"volume":volume,"sl":sl,"tp":tp}
+        self._watch_broker_future("pre_order_reconcile", self.ctrader_session.reconcile_positions())
+
+    def close_selected_demo_position(self):
+        if not self._demo_session_ready(): return
+        row=self.demo_positions.currentRow()
+        if row < 0: return
+        item=self.demo_positions.item(row,0)
+        if item is None: return
+        position_id,volume=item.data(Qt.ItemDataRole.UserRole)
+        answer=QMessageBox.question(self,"Close DEMO position",f"Close the entire remaining DEMO position {position_id} ({volume:g} units)?",
+                                    QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:return
+        self.demo_execution_busy=True; self.update_demo_execution_ui(); self.demo_close_btn.setEnabled(False)
+        self._pending_demo_close=int(position_id)
+        self.demo_order_status.setText(f"Refreshing DEMO position {position_id} before closing…")
+        self._watch_broker_future("pre_close_reconcile", self.ctrader_session.reconcile_positions())
+
+    def start_auto_demo(self):
+        if not self._demo_session_ready():
+            QMessageBox.warning(self,"DEMO engine locked","Connect to cTrader DEMO and authorise the trading permission before starting automation.")
+            return
+        symbol=self.auto_demo_symbol.currentText().strip()
+        timeframe=self.auto_demo_timeframe.currentText()
+        volume=float(self.auto_demo_volume.value())
+        if symbol not in WATCHLIST or timeframe not in {"M5","M15"} or volume <= 0:
+            QMessageBox.warning(self,"Invalid automated settings","Select a supported instrument, M5/M15 timeframe and positive fixed volume.")
+            return
+        answer=QMessageBox.question(
+            self,"Start automated cTrader DEMO trading?",
+            f"VELA will submit orders automatically to your cTrader DEMO account when the strategy produces a new signal.\n\n"
+            f"Instrument: {symbol}\nTimeframe: {timeframe}\nFixed volume: {volume:g} units\n"
+            "Strategy: EMA20/EMA50 with RSI(14) confirmation\n"
+            "Protection: 1.5 ATR stop-loss and 2R take-profit\n\n"
+            "The engine will check account equity, daily loss, open-position count, trade-attempt limit and fresh broker prices.\n"
+            "No live account can be selected by this build. Stop the engine at any time to prevent further automatic entries.\n\n"
+            "Start automated DEMO execution?",
+            QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.auto_demo_enabled=True
+        self.auto_demo_scan_busy=False
+        self.auto_demo_last_candle_ms=None
+        self.auto_demo_symbol.setEnabled(False)
+        self.auto_demo_timeframe.setEnabled(False)
+        self.auto_demo_volume.setEnabled(False)
+        self.auto_demo_start_btn.setEnabled(False)
+        self.auto_demo_stop_btn.setEnabled(True)
+        self.auto_demo_state.setText(f"ARMED — cTrader DEMO only · {symbol} {timeframe} · synchronising completed candles before the first possible entry.")
+        self.auto_demo_state.setObjectName("positive"); self.auto_demo_state.style().unpolish(self.auto_demo_state); self.auto_demo_state.style().polish(self.auto_demo_state)
+        self.metric_mode.set_value("AUTO DEMO")
+        self.metric_mode.set_hint(f"{symbol} {timeframe} · automatic entries armed")
+        self.footer_mode.setText("AUTO DEMO ACTIVE")
+        self.log("INFO","AUTO DEMO",f"Started automated DEMO engine for {symbol} {timeframe}; fixed volume={volume:g} units.")
+        self.auto_demo_timer.start()
+        self.scan_auto_demo()
+
+    def stop_auto_demo(self, reason="Stopped."):
+        was_enabled=self.auto_demo_enabled
+        self.auto_demo_enabled=False
+        if hasattr(self,"auto_demo_timer"):
+            self.auto_demo_timer.stop()
+        self.auto_demo_scan_busy=False
+        if hasattr(self,"auto_demo_symbol"):
+            self.auto_demo_symbol.setEnabled(True)
+            self.auto_demo_timeframe.setEnabled(True)
+            self.auto_demo_volume.setEnabled(True)
+        if hasattr(self,"auto_demo_start_btn"):
+            self.auto_demo_start_btn.setEnabled(self._demo_session_ready())
+        if hasattr(self,"auto_demo_stop_btn"):
+            self.auto_demo_stop_btn.setEnabled(False)
+        if hasattr(self,"auto_demo_state"):
+            self.auto_demo_state.setText("STOPPED — "+str(reason))
+            self.auto_demo_state.setObjectName("warning"); self.auto_demo_state.style().unpolish(self.auto_demo_state); self.auto_demo_state.style().polish(self.auto_demo_state)
+        if hasattr(self,"metric_mode"):
+            self.metric_mode.set_value("DEMO READY" if self._demo_session_ready() else "DEMO LOCKED")
+            self.metric_mode.set_hint("Manual DEMO orders available" if self._demo_session_ready() else "Connect cTrader DEMO")
+        if hasattr(self,"footer_mode"):
+            self.footer_mode.setText("DEMO READY" if self._demo_session_ready() else "DEMO LOCKED")
+        if was_enabled:
+            self.log("WARNING","AUTO DEMO",str(reason))
+
+    def scan_auto_demo(self):
+        if not self.auto_demo_enabled or self.auto_demo_scan_busy:
+            return
+        if not self._demo_session_ready():
+            self.stop_auto_demo("cTrader DEMO session is no longer ready.")
+            return
+        self.auto_demo_scan_busy=True
+        self.auto_demo_state.setText("RUNNING — checking broker equity and account protection limits…")
+        self._watch_broker_future("auto_account",self.ctrader_session.account_snapshot())
+
+    def _auto_demo_finish_scan(self, status_text=None):
+        self.auto_demo_scan_busy=False
+        if status_text and hasattr(self,"auto_demo_state") and self.auto_demo_enabled:
+            self.auto_demo_state.setText(status_text)
+
+    def on_auto_demo_action_completed(self, action, response):
+        if not self.auto_demo_enabled and action != "auto_order":
+            self.auto_demo_scan_busy=False
+            return
+        if action == "auto_account":
+            from engine.auto_demo import daily_drawdown_pct
+            snapshot=response
+            equity=float(snapshot["equity"])
+            self.auto_demo_equity=equity
+            account=str(snapshot.get("account_id",self.account_id or "unknown"))
+            today=datetime.now(timezone.utc).date().isoformat()
+            baseline_key=f"auto_demo_baseline_equity_{account}"
+            day_key=f"auto_demo_baseline_day_{account}"
+            baseline_day=str(self.settings.value(day_key,""))
+            baseline_raw=self.settings.value(baseline_key,None)
+            try: baseline=float(baseline_raw) if baseline_raw is not None else 0.0
+            except (TypeError,ValueError): baseline=0.0
+            if baseline_day != today or baseline <= 0:
+                baseline=equity
+                self.settings.setValue(day_key,today)
+                self.settings.setValue(baseline_key,baseline)
+                self.log("INFO","AUTO DEMO",f"UTC daily equity baseline set to {baseline:.2f} for account {account}.")
+            drawdown=daily_drawdown_pct(baseline,equity)
+            limit=float(self.daily_loss.value()) if hasattr(self,"daily_loss") else 1.0
+            if hasattr(self,"auto_demo_account"):
+                self.auto_demo_account.setText(f"DEMO balance: {snapshot['balance']:.2f} · Net floating P/L: {snapshot['floating_pnl']:+.2f} · Equity estimate: {equity:.2f} · UTC daily drawdown: {drawdown:.2f}% / {limit:.2f}% (broker net P/L excludes potential closing commission)")
+            if hasattr(self,"account_data_note"):
+                self.account_data_note.setText(f"Broker balance {snapshot['balance']:.2f} · net floating P/L {snapshot['floating_pnl']:+.2f} · calculated equity estimate {equity:.2f}. Refreshed from cTrader DEMO; unrealised net P/L excludes potential closing commission.")
+            if drawdown >= limit:
+                self.stop_auto_demo(f"DAILY EQUITY STOP: drawdown {drawdown:.2f}% reached the configured {limit:.2f}% limit. No further automatic entries will be sent today.")
+                return
+            self._watch_broker_future("auto_reconcile",self.ctrader_session.reconcile_positions())
+            return
+
+        if action == "auto_reconcile":
+            self.current_demo_positions=self._position_rows(response)
+            if hasattr(self,"demo_positions"):
+                self.demo_positions.setRowCount(len(self.current_demo_positions))
+                for row,p in enumerate(self.current_demo_positions):
+                    values=[p["id"],p["symbol"],p["side"],f'{p["volume"]:g}',f'{p["entry"]:g}',f'{p["sl"]:g}' if p["sl"] else "—",f'{p["tp"]:g}' if p["tp"] else "—"]
+                    for col,value in enumerate(values): self.demo_positions.setItem(row,col,QTableWidgetItem(str(value)))
+                    self.demo_positions.item(row,0).setData(Qt.ItemDataRole.UserRole,(p["id"],p["volume"]))
+            symbol=self.auto_demo_symbol.currentText()
+            max_positions=int(self.max_positions.value())
+            max_trades=int(self.max_trades.value())
+            if len(self.current_demo_positions) >= max_positions:
+                self._auto_demo_finish_scan(f"RUNNING — entry blocked: {len(self.current_demo_positions)} open position(s), configured maximum {max_positions}.")
+                return
+            if any(p["symbol"] == symbol for p in self.current_demo_positions):
+                self._auto_demo_finish_scan(f"RUNNING — {symbol} already has an open position; waiting for broker SL/TP or manual close.")
+                return
+            trades_today=self.store.count_demo_orders_today()
+            if trades_today >= max_trades:
+                self.stop_auto_demo(f"DAILY ORDER LIMIT: {trades_today} order attempts reached the configured limit of {max_trades}.")
+                return
+            timeframe=self.auto_demo_timeframe.currentText()
+            now_ms=int(time.time()*1000)
+            period_ms=TIMEFRAME_MS[timeframe]
+            self._watch_broker_future("auto_bars",self.ctrader_session.request_trendbars(symbol,timeframe,now_ms-period_ms*220,now_ms,count=220))
+            return
+
+        if action == "auto_bars":
+            symbol=self.auto_demo_symbol.currentText()
+            timeframe=self.auto_demo_timeframe.currentText()
+            try:
+                analysis=analyse_closed_bars(response.get("bars",[]),timeframe)
+            except Exception as exc:
+                self.stop_auto_demo(f"Strategy data unavailable; engine stopped rather than guessing: {exc}")
+                return
+            candle_ms=analysis["bar_time_ms"]
+            if self.auto_demo_last_candle_ms is None:
+                self.auto_demo_last_candle_ms=candle_ms
+                self._auto_demo_finish_scan(f"ARMED — synchronised to the last completed {timeframe} candle. Waiting for the next completed candle before evaluating a new trade.")
+                return
+            if candle_ms <= self.auto_demo_last_candle_ms:
+                self._auto_demo_finish_scan(f"RUNNING — no new completed {timeframe} candle. Last strategy signal: {analysis['signal']}.")
+                return
+            signal=analysis["signal"]
+            if signal == "FLAT":
+                self.auto_demo_last_candle_ms=candle_ms
+                self.log("INFO","AUTO DEMO",f"{symbol} {timeframe}: completed candle produced FLAT; no order.")
+                self._auto_demo_finish_scan(f"RUNNING — {symbol} {timeframe}: FLAT signal; waiting for the next completed candle.")
+                return
+            quote=self.ctrader_session.latest.get(symbol,{})
+            stamp=quote.get("timestamp")
+            age_ms=(int(time.time()*1000)-int(stamp)) if stamp else 10**12
+            if quote.get("event_kind") != "market_update" or age_ms < -5000 or age_ms > 90000:
+                self.log("WARNING","AUTO DEMO",f"{symbol}: {signal} signal held because no verified fresh market update is available yet.")
+                self._auto_demo_finish_scan(f"RUNNING — {signal} signal held: waiting for a fresh live broker quote before deciding whether to enter.")
+                return
+            # Mark this completed candle only after the quote check. If a fresh
+            # live tick arrives later in the same candle, the signal can still
+            # be acted on once rather than being lost on the first stale scan.
+            self.auto_demo_last_candle_ms=candle_ms
+            contract=self.ctrader_session.full_symbols.get(symbol)
+            if contract is None:
+                self.stop_auto_demo(f"No broker contract metadata for {symbol}; automatic orders blocked.")
+                return
+            try:
+                sl_pips,tp_pips=atr_protection_pips(analysis["atr"],int(contract.pipPosition),1.5,2.0)
+                volume=float(self.auto_demo_volume.value())
+            except Exception as exc:
+                self.stop_auto_demo(f"Could not calculate valid broker protection: {exc}")
+                return
+            attempt=(f"AUTO DEMO: {symbol} {timeframe} {signal}; volume={volume:g} units; "
+                     f"SL={sl_pips:g} pips; TP={tp_pips:g} pips; candle={candle_ms}.")
+            self.store.log_demo_order(attempt)
+            self.demo_order_status.setText("AUTO DEMO: sending protected order after completed-candle signal…")
+            self.log("INFO","AUTO DEMO",attempt)
+            self._watch_broker_future("auto_order",self.ctrader_session.submit_market_order(symbol,signal,volume,sl_pips,tp_pips))
+            return
+
+        if action == "auto_order":
+            self.auto_demo_scan_busy=False
+            order=getattr(response,"order",None); pos=getattr(response,"position",None); deal=getattr(response,"deal",None)
+            order_id=getattr(order,"orderId",None) if order else None
+            position_id=getattr(pos,"positionId",None) if pos else None
+            execution_type=getattr(response,"executionType","UNKNOWN")
+            text=f"Automated cTrader DEMO response: {execution_type}. Order ID: {order_id or 'not returned'}; Position ID: {position_id or 'pending reconciliation'}."
+            self.demo_order_status.setText(text); self.log("INFO","AUTO DEMO",text)
+            if self.auto_demo_enabled:
+                self.auto_demo_state.setText("RUNNING — order response received; position will be reconciled from cTrader.")
+            QTimer.singleShot(900,self.refresh_demo_positions)
+
+    def on_demo_action_completed(self, action, response):
+        if action.startswith("auto_"):
+            self.on_auto_demo_action_completed(action, response)
+            return
+        if action in {"reconcile", "pre_order_reconcile", "pre_close_reconcile"}:
+            self.current_demo_positions=self._position_rows(response)
+            if hasattr(self,"demo_positions"):
+                self.demo_positions.setRowCount(len(self.current_demo_positions))
+                for row,p in enumerate(self.current_demo_positions):
+                    values=[p["id"],p["symbol"],p["side"],f'{p["volume"]:g}',f'{p["entry"]:g}',f'{p["sl"]:g}' if p["sl"] else "—",f'{p["tp"]:g}' if p["tp"] else "—"]
+                    for col,value in enumerate(values): self.demo_positions.setItem(row,col,QTableWidgetItem(str(value)))
+                    self.demo_positions.item(row,0).setData(Qt.ItemDataRole.UserRole,(p["id"],p["volume"]))
+            self.demo_order_status.setText(f"Broker reconciliation complete: {len(self.current_demo_positions)} open DEMO position(s).")
+            self.demo_refresh_btn.setEnabled(self._demo_session_ready())
+            if action=="pre_close_reconcile":
+                target_id=getattr(self,"_pending_demo_close",None)
+                self._pending_demo_close=None
+                current_position=next((p for p in getattr(response,"position",[]) if int(getattr(p,"positionId",0))==int(target_id or 0)),None)
+                if current_position is None:
+                    self.demo_order_status.setText(f"CLOSE BLOCKED: position {target_id} is no longer open on cTrader DEMO.")
+                    self.demo_execution_busy=False
+                else:
+                    trade=getattr(current_position,"tradeData",None)
+                    current_volume=(int(getattr(trade,"volume",0))/100.0) if trade is not None else 0
+                    if current_volume <= 0:
+                        self.demo_order_status.setText("CLOSE BLOCKED: broker returned an invalid remaining position volume.")
+                        self.demo_execution_busy=False
+                    else:
+                        self.demo_order_status.setText(f"Fresh broker position confirmed. Closing {current_volume:g} units of position {target_id}…")
+                        self._watch_broker_future("close", self.ctrader_session.close_position(int(target_id), current_volume))
+            pending=getattr(self,"_pending_demo_order",None) if action=="pre_order_reconcile" else None
+            if pending:
+                self._pending_demo_order=None
+                max_positions=int(self.max_positions.value()) if hasattr(self,"max_positions") else 1
+                max_trades=int(self.max_trades.value()) if hasattr(self,"max_trades") else 8
+                today_count=self.store.count_demo_orders_today()
+                if len(self.current_demo_positions) >= max_positions:
+                    self.demo_order_status.setText(f"ORDER BLOCKED: {len(self.current_demo_positions)} open positions meets the configured maximum ({max_positions}).")
+                    self.demo_execution_busy=False
+                elif today_count >= max_trades:
+                    self.demo_order_status.setText(f"ORDER BLOCKED: daily demo trade cap reached ({max_trades}).")
+                    self.demo_execution_busy=False
+                else:
+                    self.demo_order_status.setText("Risk gates passed. Sending protected DEMO market order…")
+                    attempt=(f"ATTEMPT: MARKET {pending['side']} {pending['symbol']} "
+                             f"{pending['volume']:g} units; SL {pending['sl']:g} pips; TP {pending['tp']:g} pips")
+                    self.store.log_demo_order(attempt)
+                    future=self.ctrader_session.submit_market_order(pending["symbol"],pending["side"],pending["volume"],pending["sl"],pending["tp"])
+                    self._watch_broker_future("order",future)
+        elif action=="order":
+            self.demo_execution_busy=False
+            order=getattr(response,"order",None); pos=getattr(response,"position",None); deal=getattr(response,"deal",None)
+            order_id=getattr(order,"orderId",None) if order else None
+            position_id=getattr(pos,"positionId",None) if pos else None
+            execution_type=getattr(response,"executionType", "UNKNOWN")
+            text=f"cTrader DEMO execution response: {execution_type}. Order ID: {order_id or 'not returned'}; Position ID: {position_id or 'pending reconcile'}."
+            self.demo_order_status.setText(text); self.log("INFO","DEMO ORDER",text)
+            QTimer.singleShot(900,self.refresh_demo_positions)
+        elif action=="close":
+            self.demo_execution_busy=False
+            text="DEMO position close request accepted by cTrader. Refreshing positions."
+            self.demo_order_status.setText(text); self.log("INFO","DEMO CLOSE",text)
+            QTimer.singleShot(900,self.refresh_demo_positions)
+        self.update_demo_execution_ui()
+
+    def on_demo_action_failed(self, action, message):
+        if action.startswith("auto_"):
+            self.auto_demo_scan_busy=False
+            self.log("ERROR","AUTO DEMO",f"{action.upper()} failed: {message}")
+            if self.auto_demo_enabled:
+                self.stop_auto_demo(f"Automatic engine paused after broker/data error: {message}")
+            return
+        text=f"{action.upper()} FAILED: {message}"
+        if hasattr(self,"demo_order_status"): self.demo_order_status.setText(text)
+        self.log("ERROR","DEMO EXECUTION",text)
+        if action in {"pre_order_reconcile", "pre_close_reconcile", "order", "close"}:
+            self.demo_execution_busy=False
+        if action=="pre_order_reconcile": self._pending_demo_order=None
+        if action=="pre_close_reconcile": self._pending_demo_close=None
+        self.update_demo_execution_ui()
+
     def connect_ctrader(self):
         cid=self.client_id.text().strip(); secret=self.client_secret.text().strip()
         if not cid or not secret: QMessageBox.warning(self,"Missing API credentials","Enter your cTrader Client ID and Client Secret."); return
@@ -688,7 +1106,9 @@ class MainWindow(QMainWindow):
 
     def on_session_ready(self, session):
         self.ctrader_session = session
-        self.log("INFO", "BROKER", "Authenticated cTrader demo session is ready for historical read-only requests.")
+        self.log("INFO", "BROKER", "Authenticated cTrader DEMO session ready; waiting for broker symbol metadata before enabling manual orders.")
+        self.update_demo_execution_ui()
+        QTimer.singleShot(1200, self.refresh_demo_positions)
 
     def on_broker_status(self,message):
         self.broker_status.setText(message)
@@ -702,6 +1122,7 @@ class MainWindow(QMainWindow):
             self.engine_status.setText("cTrader demo account authenticated")
             self.log("INFO","BROKER",message)
         elif message.startswith(("DISCONNECTED","CONNECTION FAILED","ERROR")):
+            if self.auto_demo_enabled: self.stop_auto_demo("Broker connection lost. Automatic trading stopped.")
             self.connected=False; self.connection_badge.setText("●  DISCONNECTED"); self.connection_badge.setObjectName("negative")
             self.metric_connection.set_value("Disconnected"); self.metric_connection.set_hint("Saved quotes remain available")
             self.engine_status.setText("Broker connection unavailable")
@@ -711,6 +1132,7 @@ class MainWindow(QMainWindow):
             self.log("INFO","MARKET DATA",message)
         else:self.log("INFO","BROKER",message)
         self.connection_badge.style().unpolish(self.connection_badge); self.connection_badge.style().polish(self.connection_badge)
+        self.update_demo_execution_ui()
         self.refresh_feed_state()
 
     def on_market_quote(self,quote):
@@ -818,7 +1240,7 @@ class MainWindow(QMainWindow):
         ceiling=value*.05; self.risk_value.setText(f"{ceiling:.2f}% maximum risk per trade")
         eff,reason=adaptive_risk_pct(ceiling,confidence=.72,volatility_ratio=1.0,recent_trade_returns=[])
         self.risk_preview.setText(f"MAXIMUM RISK  {ceiling:.2f}%   •   EXAMPLE SCALED RISK  {eff:.2f}%")
-        self.risk_hint.setText(f"Illustrative rules-based scaling only: {reason}. No live strategy signal or order execution is active.")
+        self.risk_hint.setText(f"Illustrative rules-based scaling only: {reason}. Manual DEMO order ticket uses a separately entered broker volume and mandatory stop/target distances.")
 
     def log(self,level,category,message):
         self.store.log(level,category,message)
@@ -836,7 +1258,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue("risk_slider",self.risk_slider.value()); self.settings.setValue("daily_loss",self.daily_loss.value()); self.settings.setValue("max_positions",self.max_positions.value()); self.settings.setValue("max_trades",self.max_trades.value())
             self.settings.setValue("timeframe_index",self.tf.currentIndex()); self.settings.setValue("watchlist_index",self.symbols.currentIndex())
             self.log("INFO","RISK",f"Validated settings: risk ceiling={ceiling:.2f}%, daily stop={settings.max_daily_loss_pct:.2f}%, max positions={settings.max_open_positions}, max trades={settings.max_trades_per_day}.")
-            QMessageBox.information(self,"Settings saved",f"Risk ceiling: {ceiling:.2f}%\nDaily loss stop: {settings.max_daily_loss_pct:.2f}%\n\nSettings saved. They are not connected to broker execution in this release.")
+            QMessageBox.information(self,"Settings saved",f"Risk ceiling (advisory): {ceiling:.2f}%\nDaily equity loss stop: {settings.max_daily_loss_pct:.2f}% (enforced by the automated DEMO engine)\nMaximum simultaneous positions: {settings.max_open_positions}\nMaximum trades per UTC day: {settings.max_trades_per_day}\n\nAutomated order volume remains a fixed number of cTrader units. The risk percentage is not converted into cash-risk-based volume sizing in this release.")
         except ValueError as e:QMessageBox.warning(self,"Invalid settings",str(e))
 
     def do_backtest(self):

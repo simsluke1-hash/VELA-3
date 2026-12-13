@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "3.2.0"
+  #define MyAppVersion "3.2.2"
 #endif
 #define MyAppName "VELA - Intelligent Trading Systems"
 #define MyAppPublisher "VELA Intelligent Trading Systems"

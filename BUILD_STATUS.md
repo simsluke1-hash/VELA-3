@@ -1,4 +1,4 @@
-# VELA 3.2.1 — Automated cTrader DEMO milestone
+# VELA 3.2.2 — Automated cTrader DEMO milestone
 
 ## Implemented
 - User-armed automated cTrader DEMO entries; app launch alone never starts automation.
