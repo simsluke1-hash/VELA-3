@@ -123,9 +123,20 @@ def pull_model(model: str, progress_callback=None, timeout: int = 3600) -> dict:
     return {"model": model, "status": "downloaded"}
 
 
-def chat(model: str, messages: list[dict], timeout: int = 180, format_schema=None) -> str:
+def chat(model: str, messages: list[dict], timeout: int = 180, format_schema=None,
+         think: bool = False, num_predict: int = 512) -> str:
+    """Run a bounded chat completion.
+
+    Thinking-capable models can otherwise spend their entire generation budget
+    in the separate `message.thinking` field and return an empty `content`.
+    VELA needs a concise machine-readable decision, not a long chain of thought.
+    Keep thinking disabled and cap output tokens; never interpret hidden thinking
+    text as a trading decision.
+    """
     payload = {"model": model, "messages": messages, "stream": False,
-               "options": {"temperature": 0, "num_ctx": 8192}}
+               "think": bool(think),
+               "options": {"temperature": 0, "num_ctx": 8192,
+                           "num_predict": max(128, min(int(num_predict), 1024))}}
     if format_schema is not None:
         payload["format"] = format_schema
     response = _request_json("/api/chat", method="POST", payload=payload, timeout=timeout)

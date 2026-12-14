@@ -76,7 +76,7 @@ def decide_trade(model: str, symbol: str, timeframe: str, candles: list[dict], q
                 {"role": "user", "content": json.dumps(market, separators=(",", ":")) +
                  "\nReturn JSON schema: " + json.dumps(TRADE_DECISION_SCHEMA)}]
     try:
-        raw = chat(model, messages, timeout=180, format_schema=TRADE_DECISION_SCHEMA)
+        raw = chat(model, messages, timeout=180, format_schema=TRADE_DECISION_SCHEMA, think=False, num_predict=512)
     except OllamaError as exc:
         # Small local models can exhaust their context/output budget on a long
         # candle payload. Retry once with a compact 60-candle window; never
@@ -88,7 +88,7 @@ def decide_trade(model: str, symbol: str, timeframe: str, candles: list[dict], q
         compact_messages = [messages[0], {"role": "user", "content":
             json.dumps(compact_market, separators=(",", ":")) +
             "\nReturn JSON schema: " + json.dumps(TRADE_DECISION_SCHEMA)}]
-        raw = chat(model, compact_messages, timeout=180, format_schema=TRADE_DECISION_SCHEMA)
+        raw = chat(model, compact_messages, timeout=180, format_schema=TRADE_DECISION_SCHEMA, think=False, num_predict=512)
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as exc:

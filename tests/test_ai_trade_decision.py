@@ -34,7 +34,7 @@ def test_empty_ollama_response_retries_with_compact_candle_window(monkeypatch):
               "stop_atr_multiple": 1.5, "reward_risk": 2.0,
               "reason": "No clear directional edge."}
 
-    def fake_chat(model, messages, timeout=180, format_schema=None):
+    def fake_chat(model, messages, timeout=180, format_schema=None, think=False, num_predict=512):
         calls.append(messages)
         if len(calls) == 1:
             raise OllamaError("Ollama returned empty message.content")

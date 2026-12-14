@@ -48,3 +48,9 @@
 - Failed AI inference no longer marks the candle as successfully processed. The same completed candle remains eligible for a retry after a 60-second cooldown.
 - Added explicit AI REQUEST, AI ERROR and AI RESPONSE activity events.
 - No strategy thresholds, fixed order volume, or DEMO execution guardrails were relaxed.
+
+## Ollama thinking-budget hotfix
+- Disable separate model thinking for structured autonomous trade decisions (`think: false`) so reasoning tokens cannot consume the response budget before JSON content is emitted.
+- Bound decision generation to 512 output tokens while retaining the 8,192-token context window and strict JSON schema validation.
+- Keep the existing compact-candle retry and 60-second retry policy; empty or malformed content still cannot submit an order.
+- Add client tests verifying thinking is disabled and generation limits are enforced.

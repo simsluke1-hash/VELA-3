@@ -1,17 +1,9 @@
-# VELA 3.2.1 — AI empty-response hotfix
+# Build status — Ollama thinking-budget hotfix
 
-## Changes in this package
-- Retains the redesigned UI and operational AI Intelligence/Ollama page.
-- Retains the cTrader historical Protobuf callback fix and broker reconciliation diagnostics.
-- Adds diagnostic metadata when Ollama returns an empty chat message.
-- Retries an empty model response once with 60 recent completed candles (same structured schema).
-- Does not mark a candle as processed when AI inference fails; retry is delayed by 60 seconds to avoid request storms.
-- Adds AI REQUEST / AI ERROR / AI RESPONSE activity events.
-
-## Local verification
-- Python compileall: PASS.
-- Automated tests: 81 passed, 1 skipped (run with `PYTHONPATH=. pytest -q`).
-- Actual Ollama inference on the user's Windows machine: NOT verified.
-- Actual cTrader DEMO order submission: NOT verified.
-
-This is a fail-closed DEMO-only hotfix, not a claim of production readiness. Empty or invalid model output still results in no order.
+- Base: VELA 3.2.1 AI DEMO source with UI/navigation, cTrader reconciliation and Protobuf fixes, and Ollama empty-response retry.
+- Fix: disable Qwen/Ollama thinking for structured trade-decision calls and cap generated output at 512 tokens.
+- Python compilation: PASS.
+- Automated tests: 83 passed, 1 skipped (`PYTHONPATH=. pytest -q`).
+- Live Ollama inference: NOT VERIFIED here.
+- Authenticated cTrader DEMO order execution: NOT VERIFIED here.
+- Safety: malformed/empty AI content remains a hard no-order condition; no risk limits were relaxed.
