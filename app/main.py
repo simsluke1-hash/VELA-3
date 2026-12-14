@@ -32,9 +32,9 @@ WATCHLIST = ("XAUUSD", "EURUSD", "GBPUSD", "USDJPY")
 DARK_STYLE = r"""
 QMainWindow, QWidget { background:#080f1b; color:#e7eef8; font-family:'Segoe UI'; font-size:10pt; }
 QLabel { background:transparent; border:0; }
-QFrame#sidebar { background:#091421; border-right:1px solid #1c3047; }
+QFrame#sidebar { background:#07111d; border-right:1px solid #1c3047; }
 QFrame#topbar { background:#0b1726; border:1px solid #1b3048; border-radius:13px; }
-QFrame#panel, QFrame#metric { background:#101e30; border:1px solid #20364f; border-radius:13px; }
+QFrame#panel, QFrame#metric { background:#0e1b2b; border:1px solid #1e344b; border-radius:13px; }
 QFrame#metric:hover, QFrame#panel:hover { border-color:#2a5276; }
 QFrame#subpanel { background:#0c1928; border:1px solid #1b3047; border-radius:10px; }
 QLabel#muted { color:#8fa4bd; }
@@ -42,7 +42,7 @@ QLabel#eyebrow, QLabel#metricCaption { color:#8da4bd; font-size:8pt; font-weight
 QLabel#pageTitle { color:#f4f8ff; font-size:22pt; font-weight:750; }
 QLabel#metricValue { color:#f5f8fd; font-size:18pt; font-weight:750; }
 QLabel#sectionTitle { color:#e7f0fc; font-size:11pt; font-weight:750; }
-QLabel#accent { color:#19b8f5; font-weight:750; }
+QLabel#accent { color:#37d7bb; font-weight:750; }
 QLabel#positive { color:#35d49a; font-weight:750; }
 QLabel#warning { color:#f1bd68; font-weight:750; }
 QLabel#negative { color:#ff6875; font-weight:750; }
@@ -50,12 +50,12 @@ QLabel#statusText { color:#d9e7f7; font-size:12pt; font-weight:700; }
 QPushButton { background:#14283e; border:1px solid #2b4662; border-radius:8px; padding:9px 13px; color:#eaf3ff; font-weight:650; }
 QPushButton:hover { background:#1b3653; border-color:#2d91c5; }
 QPushButton:disabled { color:#667b91; background:#101c2a; border-color:#1d2d40; }
-QPushButton#primary { background:#087db5; border:1px solid #139bd9; color:white; }
-QPushButton#primary:hover { background:#0a91d0; }
+QPushButton#primary { background:#087f78; border:1px solid #19b8a6; color:white; }
+QPushButton#primary:hover { background:#09988e; }
 QPushButton#danger { background:#632b39; border:1px solid #a84657; color:#fff; }
-QPushButton#nav { text-align:left; padding:12px 13px; background:transparent; border:1px solid transparent; color:#9db0c6; }
+QPushButton#nav { text-align:left; padding:11px 12px; background:transparent; border:1px solid transparent; color:#9db0c6; font-size:9pt; }
 QPushButton#nav:hover { background:#11253a; color:#f3f8ff; }
-QPushButton#nav[active="true"] { background:#10365a; border:1px solid #155b8d; color:#ffffff; }
+QPushButton#nav[active="true"] { background:#103b3c; border:1px solid #176b65; color:#f1fffc; }
 QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox { background:#0b1726; border:1px solid #29425e; border-radius:7px; padding:8px 10px; color:#edf5ff; selection-background-color:#087db5; }
 QComboBox QAbstractItemView { background:#102033; color:#edf5ff; selection-background-color:#145783; }
 QSlider::groove:horizontal { height:7px; background:#243a51; border-radius:3px; }
@@ -117,7 +117,7 @@ class MetricCard(QFrame):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"{APP_TITLE} — Intelligent Trading Systems")
+        self.setWindowTitle(f"{APP_TITLE} — Autonomous Market Systems")
         icon_path=resource_path("assets/vela.ico")
         if icon_path.exists(): self.setWindowIcon(QIcon(str(icon_path)))
         self.resize(1540, 960); self.setMinimumSize(1180, 760)
@@ -146,21 +146,21 @@ class MainWindow(QMainWindow):
 
     def _build_shell(self):
         root=QWidget(); self.setCentralWidget(root); row=QHBoxLayout(root); row.setContentsMargins(0,0,0,0); row.setSpacing(0)
-        self.sidebar=self.panel("sidebar"); self.sidebar.setFixedWidth(218)
-        sl=QVBoxLayout(self.sidebar); sl.setContentsMargins(14,20,14,16); sl.setSpacing(8)
+        self.sidebar=self.panel("sidebar"); self.sidebar.setFixedWidth(238)
+        sl=QVBoxLayout(self.sidebar); sl.setContentsMargins(15,20,15,16); sl.setSpacing(6)
         brand=QHBoxLayout(); logo=QLabel(); logo_path=resource_path("assets/vela.png")
         if logo_path.exists(): logo.setPixmap(QPixmap(str(logo_path)).scaled(43,43,Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
         else: logo.setText("↗"); logo.setObjectName("accent"); logo.setStyleSheet("font-size:31pt;font-weight:900")
         brandname=QLabel("VELA"); brandname.setStyleSheet("font-size:19pt;font-weight:900;letter-spacing:2px;color:#f3f8ff")
         brandcopy=QVBoxLayout(); brandcopy.setSpacing(0); brandcopy.addWidget(brandname)
-        tagline=QLabel("INTELLIGENT TRADING SYSTEMS"); tagline.setStyleSheet("font-size:6.5pt;font-weight:750;letter-spacing:.55px;color:#d5b56f")
+        tagline=QLabel("AUTONOMOUS MARKET SYSTEMS"); tagline.setStyleSheet("font-size:6.5pt;font-weight:750;letter-spacing:.55px;color:#d5b56f")
         brandcopy.addWidget(tagline); brand.addWidget(logo); brand.addLayout(brandcopy); brand.addStretch(); sl.addLayout(brand)
         ver=QLabel(f"RESEARCH TERMINAL  •  v{APP_VERSION}"); ver.setObjectName("muted"); ver.setStyleSheet("font-size:8pt;letter-spacing:.6px"); sl.addWidget(ver)
-        sl.addSpacing(20)
+        sl.addSpacing(14)
         self.stack=QStackedWidget()
-        nav_items=[("⌂","Command Centre"),("⌁","Market Intelligence"),("⇄","Connectivity"),("↗","Demo Trading"),("▦","Data Centre"),("✧","AI Intelligence"),("◈","Risk Controls"),("▤","Strategy Lab"),("◷","Activity Log")]
+        nav_items=[("⌂","Command Centre"),("◉","AI Trading Desk"),("⌁","Market Intelligence"),("▤","Portfolio"),("◈","Risk Management"),("✧","AI Laboratory"),("▦","Data Centre"),("⇄","Connectivity"),("▧","Strategy Lab"),("◷","Activity Log")]
         for idx,(icon,label) in enumerate(nav_items):
-            b=QPushButton(f"{icon}    {label}"); b.setObjectName("nav"); b.setMinimumHeight(43); b.setProperty("active",idx==0); b.clicked.connect(lambda checked=False,i=idx:self.navigate(i))
+            b=QPushButton(f"{icon}    {label}"); b.setObjectName("nav"); b.setMinimumHeight(41); b.setProperty("active",idx==0); b.clicked.connect(lambda checked=False,i=idx:self.navigate(i))
             self.nav_buttons.append(b); sl.addWidget(b)
         sl.addStretch()
         storage=self.panel("subpanel"); storage_l=QVBoxLayout(storage); storage_l.setContentsMargins(12,10,12,10); storage_l.setSpacing(3)
@@ -192,23 +192,51 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         for i,b in enumerate(self.nav_buttons):
             b.setProperty("active",i==index); b.style().unpolish(b); b.style().polish(b)
-        titles=[("Command Centre","Account access, market quotes, data freshness and risk controls."),
-                ("Market Intelligence","Time-stamped quote monitor and saved price history."),
-                ("Connectivity","Secure cTrader DEMO connection and trading permission."),
+        titles=[("Command Centre","Account overview, live feed health and current system status."),
+                ("AI Trading Desk","Existing cTrader DEMO execution and AI decision workflow."),
+                ("Market Intelligence","Time-stamped quotes, market conditions and saved price history."),
+                ("Portfolio","Portfolio analytics and consolidated exposure are planned for VELA 4.0."),
+                ("Risk Management","Current risk settings and account protection controls."),
+                ("AI Laboratory","Model training, validation and capability diagnostics are planned for VELA 4.0."),
                 ("Data Centre","Download, resume and inspect local OHLC history."),
-                ("AI Intelligence","Run a private local model and request bounded risk analysis."),
-                ("Risk Controls","Configure your hard risk ceiling and account protection limits."),
-                ("Strategy Lab","Run research backtests on imported historical OHLC data."),
-                ("Activity Log","Application events, broker messages and diagnostics.") ]
+                ("Connectivity","Secure cTrader DEMO connection and trading permission."),
+                ("Strategy Lab","Research backtests on imported historical OHLC data."),
+                ("Activity Log","Application events, broker messages and diagnostics.")]
         self.page_title.setText(titles[index][0]); self.page_subtitle.setText(titles[index][1])
 
     def _build_pages(self):
-        self.dashboard_page=self.dashboard_tab(); self.markets_page=self.markets_tab(); self.broker_page=self.broker_tab()
-        self.demo_trading_page=self.demo_trading_tab(); self.data_centre_page=self.data_centre_tab(); self.ollama_page=self.ollama_tab()
-        self.settings_page=self.settings_tab(); self.backtest_page=self.backtest_tab(); self.journal_page=self.journal_tab()
-        for page in (self.dashboard_page,self.markets_page,self.broker_page,self.demo_trading_page,self.data_centre_page,
-                     self.ollama_page,self.settings_page,self.backtest_page,self.journal_page):
+        self.dashboard_page=self.dashboard_tab(); self.demo_trading_page=self.demo_trading_tab()
+        self.markets_page=self.markets_tab(); self.portfolio_page=self.planned_tab("PORTFOLIO ANALYTICS","Consolidated positions, exposure by instrument, realised and unrealised P/L, allocation and trade history.")
+        self.settings_page=self.settings_tab(); self.ai_lab_page=self.planned_tab("AI RESEARCH & MODEL LAB","Historical feature engineering, model training, walk-forward validation, model comparison and capability audits.")
+        self.data_centre_page=self.data_centre_tab(); self.broker_page=self.broker_tab()
+        self.backtest_page=self.backtest_tab(); self.journal_page=self.journal_tab()
+        for page in (self.dashboard_page,self.demo_trading_page,self.markets_page,self.portfolio_page,self.settings_page,
+                     self.ai_lab_page,self.data_centre_page,self.broker_page,self.backtest_page,self.journal_page):
             self.stack.addWidget(page)
+
+    def planned_tab(self, heading, description):
+        w=QWidget(); layout=QVBoxLayout(w); layout.setContentsMargins(2,2,8,12); layout.setSpacing(14)
+        panel,pl=self._section(heading,description)
+        status=QLabel("DESIGN PREVIEW  •  NOT FUNCTIONAL IN THIS 3.2.1 UI REVISION")
+        status.setObjectName("warning"); status.setStyleSheet("font-size:10pt;font-weight:800;letter-spacing:.5px")
+        pl.addWidget(status)
+        note=QLabel("This page is included to establish the VELA 4.0 navigation and layout. It does not calculate, store, simulate or display fabricated trading results. Existing VELA 3.2.1 trading and data functions remain on their original pages.")
+        note.setWordWrap(True); note.setObjectName("muted"); pl.addWidget(note)
+        layout.addWidget(panel)
+        layout.addStretch()
+        return self._scroll_page(w)
+
+    def planned_tab(self, heading, description):
+        w=QWidget(); layout=QVBoxLayout(w); layout.setContentsMargins(2,2,8,12); layout.setSpacing(14)
+        panel,pl=self._section(heading,description)
+        status=QLabel("DESIGN PREVIEW  •  NOT FUNCTIONAL IN THIS 3.2.1 UI REVISION")
+        status.setObjectName("warning"); status.setStyleSheet("font-size:10pt;font-weight:800;letter-spacing:.5px")
+        pl.addWidget(status)
+        note=QLabel("This page is included to establish the VELA 4.0 navigation and layout. It does not calculate, store, simulate or display fabricated trading results. Existing VELA 3.2.1 trading and data functions remain on their original pages.")
+        note.setWordWrap(True); note.setObjectName("muted"); pl.addWidget(note)
+        layout.addWidget(panel)
+        layout.addStretch()
+        return self._scroll_page(w)
 
     def _scroll_page(self, content):
         shell=QWidget(); outer=QVBoxLayout(shell); outer.setContentsMargins(0,0,0,0)
@@ -923,13 +951,15 @@ class MainWindow(QMainWindow):
             if drawdown >= limit:
                 self.stop_auto_demo(f"DAILY EQUITY STOP: drawdown {drawdown:.2f}% reached the configured {limit:.2f}% limit. No further automatic entries will be sent today.")
                 return
-            self.log("INFO", "AUTO PIPELINE", "Stage 2/5: reconciling open positions directly with cTrader.")
+            self.log("INFO", "AUTO PIPELINE", "Stage 2/5: sending ProtoOAReconcileReq to cTrader DEMO; waiting for ProtoOAReconcileRes (35s watchdog).")
             self._watch_broker_future("auto_reconcile",self.ctrader_session.reconcile_positions())
             return
 
         if action == "auto_reconcile":
+            if response is None or not hasattr(response, "position"):
+                raise RuntimeError("cTrader reconciliation response was empty or missing its position collection; entries remain blocked.")
             self.current_demo_positions=self._position_rows(response)
-            self.log("INFO", "AUTO PIPELINE", f"Stage 2/5 complete: broker reconciliation returned {len(self.current_demo_positions)} open position(s).")
+            self.log("INFO", "AUTO PIPELINE", f"Stage 2/5 complete: ProtoOAReconcileRes received; broker reports {len(self.current_demo_positions)} open position(s).")
             if hasattr(self,"demo_positions"):
                 self.demo_positions.setRowCount(len(self.current_demo_positions))
                 for row,p in enumerate(self.current_demo_positions):

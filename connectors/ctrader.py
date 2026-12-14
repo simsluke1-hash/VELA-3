@@ -379,6 +379,17 @@ class DemoApiSession:
             future.set_exception(RuntimeError("No authenticated cTrader DEMO session is available."))
             return future
 
+        # Independent watchdog: do not rely solely on the SDK Deferred timeout.
+        # If the transport never fires either callback, resolve the Future so the
+        # UI can stop the pipeline and report the exact broker request.
+        request_name = type(request).__name__
+        watchdog = threading.Timer( timeout + 5,
+            lambda: (not future.done()) and future.set_exception(TimeoutError(
+                f"cTrader {request_name} produced no response within {timeout + 5}s.")))
+        watchdog.daemon = True
+        watchdog.start()
+        future.add_done_callback(lambda _done: watchdog.cancel())
+
         def _send():
             try:
                 deferred = self._client.send(request, responseTimeoutInSeconds=timeout)
@@ -414,7 +425,7 @@ class DemoApiSession:
         """Fetch current broker-side positions; never rely on a local cache."""
         req = self._message_types["reconcile_req"]()
         req.ctidTraderAccountId = int(self.account_id or 0)
-        req.returnProtectionOrders = False
+        self.status("cTrader DEMO: requesting broker-side position reconciliation…")
         return self._send_future(req, self._message_types["reconcile_res"], timeout=30)
 
     def account_snapshot(self) -> Future:
