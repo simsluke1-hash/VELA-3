@@ -36,3 +36,8 @@
 - Reconnected the existing Ollama controls (connect/refresh, installed-model selection, model download, local AI test and advisory risk review) to the visible navigation.
 - Kept **AI Laboratory** as the clearly labelled V4 design preview; it no longer replaces the operational Ollama page.
 - Added a GUI smoke test asserting that the AI Intelligence navigation item, Ollama page and model controls exist and map to the same stack index.
+
+
+## 3.2.1 hotfix — cTrader historical callback
+- Fixed a NameError in the historical-candle response callback: the OpenApiPy `Protobuf` import is local to `_run_reactor`, while the Deferred callback executes in `_send`. The callback now uses the connector instance's stored decoder (`self._protobuf.extract`).
+- Added a regression test to prevent reintroducing the out-of-scope `Protobuf` reference.

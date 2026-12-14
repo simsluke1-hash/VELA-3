@@ -18,3 +18,9 @@
 - Automated tests: **78 passed, 1 skipped** in the local test environment.
 - AI decision schema tests cover BUY/SELL/WAIT, invalid direction, confidence bounds, stop bounds, target bounds and missing rationale.
 - Windows PyInstaller/Inno Setup build, installed GUI launch, Ollama model inference on the user's PC and actual cTrader DEMO order lifecycle have **not** been verified locally. Verify those through GitHub Actions and controlled DEMO testing before treating this build as operational.
+
+
+## 2026-12-14 hotfix verification
+- Fixed `NameError: name 'Protobuf' is not defined` in cTrader historical trendbar decoding by using `self._protobuf.extract` from the connector instance.
+- Added a regression test for the callback decoder reference.
+- This addresses the exact exception shown in the user's screenshot. A live authenticated cTrader DEMO candle request and order lifecycle still require verification on the user's Windows machine.

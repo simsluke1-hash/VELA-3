@@ -49,3 +49,12 @@ def test_rejects_unexpected_decoded_payload():
         assert "expected FakeTrendbarsResponse" in str(exc)
     else:
         raise AssertionError("Expected an unexpected-payload error")
+
+
+def test_ctrader_history_callback_uses_instance_protobuf_decoder():
+    # Protobuf is imported inside _run_reactor, so it is not a module/global
+    # name available to the separate _send method's Deferred callback.
+    from pathlib import Path
+    source = (Path(__file__).parents[1] / "connectors" / "ctrader.py").read_text(encoding="utf-8")
+    assert "response, self._trendbar_response_type, self._protobuf.extract" in source
+    assert "response, self._trendbar_response_type, Protobuf.extract" not in source

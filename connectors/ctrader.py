@@ -650,7 +650,7 @@ class DemoApiSession:
                         # envelope, not the typed payload. Decode it before
                         # checking for ProtoOAGetTrendbarsRes.
                         decoded = unwrap_trendbar_response(
-                            response, self._trendbar_response_type, Protobuf.extract
+                            response, self._trendbar_response_type, self._protobuf.extract
                         )
                         digits = self.symbol_digits.get(symbol, 5)
                         bars = [decode_trendbar(bar, digits) for bar in decoded.trendbar]
