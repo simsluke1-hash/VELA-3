@@ -41,3 +41,10 @@
 ## 3.2.1 hotfix — cTrader historical callback
 - Fixed a NameError in the historical-candle response callback: the OpenApiPy `Protobuf` import is local to `_run_reactor`, while the Deferred callback executes in `_send`. The callback now uses the connector instance's stored decoder (`self._protobuf.extract`).
 - Added a regression test to prevent reintroducing the out-of-scope `Protobuf` reference.
+
+## 3.2.1 hotfix — Ollama empty-response handling and retry
+- Added response diagnostics for empty Ollama chat content, including completion reason and token counts (without logging prompts or market data).
+- If Ollama returns empty content on the full 120-candle request, retry once with the latest 60 completed candles while retaining the same structured JSON schema and strict validation.
+- Failed AI inference no longer marks the candle as successfully processed. The same completed candle remains eligible for a retry after a 60-second cooldown.
+- Added explicit AI REQUEST, AI ERROR and AI RESPONSE activity events.
+- No strategy thresholds, fixed order volume, or DEMO execution guardrails were relaxed.
