@@ -7,7 +7,7 @@ outputs are parsed and bounded before they can reach the execution connector.
 from __future__ import annotations
 import json
 import math
-from ai.ollama_client import chat
+from ai.ollama_client import chat, OllamaError
 
 TRADE_DECISION_SCHEMA = {
     "type": "object",
@@ -72,10 +72,23 @@ def decide_trade(model: str, symbol: str, timeframe: str, candles: list[dict], q
     )
     market = {"symbol": symbol, "timeframe": timeframe, "quote": {"bid": bid, "ask": ask,
               "spread": ask-bid, "timestamp_ms": int(quote["timestamp"])}, "completed_candles": recent}
-    raw = chat(model, [{"role": "system", "content": system},
-                       {"role": "user", "content": json.dumps(market, separators=(",", ":")) +
-                        "\nReturn JSON schema: " + json.dumps(TRADE_DECISION_SCHEMA)}],
-               timeout=180, format_schema=TRADE_DECISION_SCHEMA)
+    messages = [{"role": "system", "content": system},
+                {"role": "user", "content": json.dumps(market, separators=(",", ":")) +
+                 "\nReturn JSON schema: " + json.dumps(TRADE_DECISION_SCHEMA)}]
+    try:
+        raw = chat(model, messages, timeout=180, format_schema=TRADE_DECISION_SCHEMA)
+    except OllamaError as exc:
+        # Small local models can exhaust their context/output budget on a long
+        # candle payload. Retry once with a compact 60-candle window; never
+        # relax the structured schema or decision validation.
+        if "empty message.content" not in str(exc) and "empty response" not in str(exc):
+            raise
+        compact_market = dict(market)
+        compact_market["completed_candles"] = recent[-60:]
+        compact_messages = [messages[0], {"role": "user", "content":
+            json.dumps(compact_market, separators=(",", ":")) +
+            "\nReturn JSON schema: " + json.dumps(TRADE_DECISION_SCHEMA)}]
+        raw = chat(model, compact_messages, timeout=180, format_schema=TRADE_DECISION_SCHEMA)
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as exc:

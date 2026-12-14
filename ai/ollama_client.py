@@ -129,9 +129,19 @@ def chat(model: str, messages: list[dict], timeout: int = 180, format_schema=Non
     if format_schema is not None:
         payload["format"] = format_schema
     response = _request_json("/api/chat", method="POST", payload=payload, timeout=timeout)
-    content = (response.get("message") or {}).get("content")
+    message = response.get("message") or {}
+    content = message.get("content")
     if not isinstance(content, str) or not content.strip():
-        raise OllamaError("Ollama returned an empty response.")
+        # Preserve useful Ollama metadata without logging prompts or market data.
+        done_reason = response.get("done_reason", "unknown")
+        prompt_tokens = response.get("prompt_eval_count", "unknown")
+        eval_tokens = response.get("eval_count", "unknown")
+        thinking_len = len(message.get("thinking", "")) if isinstance(message.get("thinking"), str) else 0
+        raise OllamaError(
+            "Ollama returned empty message.content "
+            f"(done_reason={done_reason}, prompt_tokens={prompt_tokens}, "
+            f"output_tokens={eval_tokens}, thinking_chars={thinking_len})."
+        )
     return content.strip()
 
 

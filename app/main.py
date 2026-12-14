@@ -130,7 +130,7 @@ class MainWindow(QMainWindow):
         self.ctrader_session=None; self.history_worker=None; self.ollama_worker=None
         self.ollama_connected=False; self.ollama_models=[]; self.ollama_version="Not detected"
         self.current_demo_positions=[]; self.demo_execution_busy=False; self.execution_bridge=BrokerActionBridge(); self.execution_bridge.completed.connect(self.on_demo_action_completed); self.execution_bridge.failed.connect(self.on_demo_action_failed)
-        self.auto_demo_enabled=False; self.auto_demo_scan_busy=False; self.auto_demo_last_candle_ms=None; self.auto_demo_equity=None; self.ai_trade_worker=None; self.ai_pending_analysis=None
+        self.auto_demo_enabled=False; self.auto_demo_scan_busy=False; self.auto_demo_last_candle_ms=None; self.auto_demo_retry_after=0.0; self.auto_demo_equity=None; self.ai_trade_worker=None; self.ai_pending_analysis=None
         self.setStyleSheet(DARK_STYLE)
         self._build_shell()
         self._build_pages()
@@ -866,6 +866,7 @@ class MainWindow(QMainWindow):
         self.auto_demo_enabled=True
         self.auto_demo_scan_busy=False
         self.auto_demo_last_candle_ms=None
+        self.auto_demo_retry_after=0.0
         self.auto_demo_symbol.setEnabled(False)
         self.auto_demo_timeframe.setEnabled(False)
         self.auto_demo_volume.setEnabled(False)
@@ -1002,8 +1003,12 @@ class MainWindow(QMainWindow):
             # previous implementation merely synchronised to it and waited for
             # another full timeframe, delaying the first AI call by up to 15m.
             if candle_ms <= (self.auto_demo_last_candle_ms or 0):
-                self.log("DEBUG", "AUTO PIPELINE", f"No new completed {timeframe} candle since the previous decision; waiting for the next candle close.")
+                self.log("DEBUG", "AUTO PIPELINE", f"No new completed {timeframe} candle since the previous successful AI decision; waiting for the next candle close.")
                 self._auto_demo_finish_scan(f"AI RUNNING — no new completed {timeframe} candle; no duplicate decision requested.")
+                return
+            if time.time() < self.auto_demo_retry_after:
+                remaining=max(1, int(self.auto_demo_retry_after-time.time()))
+                self._auto_demo_finish_scan(f"AI RETRY COOLDOWN — retrying the unprocessed candle in {remaining}s.")
                 return
             quote=self.ctrader_session.latest.get(symbol,{})
             stamp=quote.get("timestamp")
@@ -1021,6 +1026,7 @@ class MainWindow(QMainWindow):
                 return
             self.ai_pending_analysis={"analysis":analysis,"candle_ms":candle_ms,"symbol":symbol,"timeframe":timeframe}
             self.log("INFO", "AUTO PIPELINE", f"Stage 4/5: submitting {len(closed)} completed candles and fresh quote to Ollama model {model}.")
+            self.log("INFO", "AI REQUEST", f"Requesting BUY/SELL/WAIT decision for {symbol} {timeframe}; candle={datetime.fromtimestamp(candle_ms/1000, timezone.utc).isoformat()}; model={model}.")
             self.auto_demo_state.setText(f"AI ANALYSING — {model} evaluating {symbol} {timeframe} completed candles…")
             self.ai_trade_worker=AITradeDecisionWorker(model,symbol,timeframe,closed,dict(quote),self)
             self.ai_trade_worker.succeeded.connect(self.on_ai_trade_decision)
@@ -1043,10 +1049,14 @@ class MainWindow(QMainWindow):
     def on_ai_trade_decision_failed(self, message):
         pending=self.ai_pending_analysis or {}
         self.ai_pending_analysis=None
-        self.auto_demo_last_candle_ms=pending.get("candle_ms",self.auto_demo_last_candle_ms)
-        self.log("ERROR","AUTO PIPELINE",f"Stage 4/5 failed: Ollama decision request failed; no order sent: {message}")
+        # A failed/empty model response must NOT consume this candle. Keep it
+        # eligible for a bounded retry, while avoiding a 15-second retry storm.
+        self.auto_demo_retry_after=time.time()+60.0
+        candle_ms=pending.get("candle_ms")
+        self.log("ERROR","AUTO PIPELINE",f"Stage 4/5 failed: Ollama decision request failed; candle {candle_ms} remains unprocessed and will retry after 60s; no order sent: {message}")
+        self.log("ERROR","AI ERROR",f"Ollama decision failed for {pending.get('symbol','?')} {pending.get('timeframe','?')}; no order sent: {message}")
         self.log("ERROR","AI DEMO",f"AI decision failed; no order sent: {message}")
-        self._auto_demo_finish_scan(f"AI DECISION FAILED — no order sent: {message}")
+        self._auto_demo_finish_scan(f"AI ERROR — candle retained for retry in 60s; no order sent: {message}")
 
     def on_ai_trade_decision(self, decision):
         pending=self.ai_pending_analysis or {}
@@ -1059,7 +1069,9 @@ class MainWindow(QMainWindow):
         confidence=int(decision.get("confidence",0))
         reason=str(decision.get("reason",""))
         summary=f"{side} · confidence {confidence}% · {reason}"
+        self.auto_demo_retry_after=0.0
         self.log("INFO","AUTO PIPELINE","Stage 4/5 complete: Ollama returned a validated structured decision.")
+        self.log("INFO","AI RESPONSE",f"Validated structured response received for {pending.get('symbol','?')} {pending.get('timeframe','?')}.")
         self.log("INFO","AI DECISION",summary)
         if side == "WAIT":
             self._auto_demo_finish_scan(f"AI WAIT — confidence {confidence}%. {reason}")
