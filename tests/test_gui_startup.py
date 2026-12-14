@@ -25,3 +25,21 @@ def test_main_window_builds_and_risk_preview_updates():
     finally:
         window.close()
         app.processEvents()
+
+
+def test_ai_intelligence_page_is_present_and_not_replaced_by_v4_placeholder():
+    app = QApplication.instance() or QApplication([])
+    window = MainWindow()
+    try:
+        labels = [button.text() for button in window.nav_buttons]
+        assert any("AI Intelligence" in label for label in labels)
+        assert hasattr(window, "ollama_page")
+        assert window.stack.count() == len(window.nav_buttons)
+        ai_index = next(i for i, label in enumerate(labels) if "AI Intelligence" in label)
+        window.navigate(ai_index)
+        assert window.page_title.text() == "AI Intelligence"
+        assert hasattr(window, "ollama_connect_btn")
+        assert hasattr(window, "ollama_model")
+    finally:
+        window.close()
+        app.processEvents()

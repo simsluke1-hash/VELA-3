@@ -30,3 +30,9 @@
 - Retained the independent DEMO execution and account-protection gates.
 - Fixed frozen self-test handling so successful SystemExit(0) is not misreported as a failure.
 - Position volume remains fixed in cTrader units; autonomous position modification/closure is not included yet.
+
+## 3.2.1 UI navigation hotfix
+- Restored the functional **AI Intelligence** page in the redesigned navigation.
+- Reconnected the existing Ollama controls (connect/refresh, installed-model selection, model download, local AI test and advisory risk review) to the visible navigation.
+- Kept **AI Laboratory** as the clearly labelled V4 design preview; it no longer replaces the operational Ollama page.
+- Added a GUI smoke test asserting that the AI Intelligence navigation item, Ollama page and model controls exist and map to the same stack index.

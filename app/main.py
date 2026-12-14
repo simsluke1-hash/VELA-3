@@ -158,7 +158,7 @@ class MainWindow(QMainWindow):
         ver=QLabel(f"RESEARCH TERMINAL  •  v{APP_VERSION}"); ver.setObjectName("muted"); ver.setStyleSheet("font-size:8pt;letter-spacing:.6px"); sl.addWidget(ver)
         sl.addSpacing(14)
         self.stack=QStackedWidget()
-        nav_items=[("⌂","Command Centre"),("◉","AI Trading Desk"),("⌁","Market Intelligence"),("▤","Portfolio"),("◈","Risk Management"),("✧","AI Laboratory"),("▦","Data Centre"),("⇄","Connectivity"),("▧","Strategy Lab"),("◷","Activity Log")]
+        nav_items=[("⌂","Command Centre"),("◉","AI Trading Desk"),("⌁","Market Intelligence"),("▤","Portfolio"),("◈","Risk Management"),("✧","AI Intelligence"),("✧","AI Laboratory"),("▦","Data Centre"),("⇄","Connectivity"),("▧","Strategy Lab"),("◷","Activity Log")]
         for idx,(icon,label) in enumerate(nav_items):
             b=QPushButton(f"{icon}    {label}"); b.setObjectName("nav"); b.setMinimumHeight(41); b.setProperty("active",idx==0); b.clicked.connect(lambda checked=False,i=idx:self.navigate(i))
             self.nav_buttons.append(b); sl.addWidget(b)
@@ -197,6 +197,7 @@ class MainWindow(QMainWindow):
                 ("Market Intelligence","Time-stamped quotes, market conditions and saved price history."),
                 ("Portfolio","Portfolio analytics and consolidated exposure are planned for VELA 4.0."),
                 ("Risk Management","Current risk settings and account protection controls."),
+                ("AI Intelligence","Connect local Ollama, select and download models, test inference and run advisory risk reviews."),
                 ("AI Laboratory","Model training, validation and capability diagnostics are planned for VELA 4.0."),
                 ("Data Centre","Download, resume and inspect local OHLC history."),
                 ("Connectivity","Secure cTrader DEMO connection and trading permission."),
@@ -207,11 +208,12 @@ class MainWindow(QMainWindow):
     def _build_pages(self):
         self.dashboard_page=self.dashboard_tab(); self.demo_trading_page=self.demo_trading_tab()
         self.markets_page=self.markets_tab(); self.portfolio_page=self.planned_tab("PORTFOLIO ANALYTICS","Consolidated positions, exposure by instrument, realised and unrealised P/L, allocation and trade history.")
-        self.settings_page=self.settings_tab(); self.ai_lab_page=self.planned_tab("AI RESEARCH & MODEL LAB","Historical feature engineering, model training, walk-forward validation, model comparison and capability audits.")
+        self.settings_page=self.settings_tab(); self.ollama_page=self.ollama_tab()
+        self.ai_lab_page=self.planned_tab("AI RESEARCH & MODEL LAB","Historical feature engineering, model training, walk-forward validation, model comparison and capability audits.")
         self.data_centre_page=self.data_centre_tab(); self.broker_page=self.broker_tab()
         self.backtest_page=self.backtest_tab(); self.journal_page=self.journal_tab()
         for page in (self.dashboard_page,self.demo_trading_page,self.markets_page,self.portfolio_page,self.settings_page,
-                     self.ai_lab_page,self.data_centre_page,self.broker_page,self.backtest_page,self.journal_page):
+                     self.ollama_page,self.ai_lab_page,self.data_centre_page,self.broker_page,self.backtest_page,self.journal_page):
             self.stack.addWidget(page)
 
     def planned_tab(self, heading, description):
