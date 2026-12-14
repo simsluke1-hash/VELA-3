@@ -883,6 +883,7 @@ class MainWindow(QMainWindow):
             return
         self.auto_demo_scan_busy=True
         self.auto_demo_state.setText("RUNNING — checking broker equity and account protection limits…")
+        self.log("INFO", "AUTO PIPELINE", "Stage 1/5: requesting broker account snapshot and equity protection data.")
         self._watch_broker_future("auto_account",self.ctrader_session.account_snapshot())
 
     def _auto_demo_finish_scan(self, status_text=None):
@@ -897,6 +898,7 @@ class MainWindow(QMainWindow):
         if action == "auto_account":
             from engine.auto_demo import daily_drawdown_pct
             snapshot=response
+            self.log("INFO", "AUTO PIPELINE", f"Stage 1/5 complete: broker account verified; equity={float(snapshot.get('equity', 0)):.2f}.")
             equity=float(snapshot["equity"])
             self.auto_demo_equity=equity
             account=str(snapshot.get("account_id",self.account_id or "unknown"))
@@ -921,11 +923,13 @@ class MainWindow(QMainWindow):
             if drawdown >= limit:
                 self.stop_auto_demo(f"DAILY EQUITY STOP: drawdown {drawdown:.2f}% reached the configured {limit:.2f}% limit. No further automatic entries will be sent today.")
                 return
+            self.log("INFO", "AUTO PIPELINE", "Stage 2/5: reconciling open positions directly with cTrader.")
             self._watch_broker_future("auto_reconcile",self.ctrader_session.reconcile_positions())
             return
 
         if action == "auto_reconcile":
             self.current_demo_positions=self._position_rows(response)
+            self.log("INFO", "AUTO PIPELINE", f"Stage 2/5 complete: broker reconciliation returned {len(self.current_demo_positions)} open position(s).")
             if hasattr(self,"demo_positions"):
                 self.demo_positions.setRowCount(len(self.current_demo_positions))
                 for row,p in enumerate(self.current_demo_positions):
@@ -948,6 +952,7 @@ class MainWindow(QMainWindow):
             timeframe=self.auto_demo_timeframe.currentText()
             now_ms=int(time.time()*1000)
             period_ms=TIMEFRAME_MS[timeframe]
+            self.log("INFO", "AUTO PIPELINE", f"Stage 3/5: requesting up to 220 {timeframe} candles for {symbol}.")
             self._watch_broker_future("auto_bars",self.ctrader_session.request_trendbars(symbol,timeframe,now_ms-period_ms*220,now_ms,count=220))
             return
 
@@ -960,11 +965,12 @@ class MainWindow(QMainWindow):
                 self.stop_auto_demo(f"AI market data unavailable; engine stopped rather than guessing: {exc}")
                 return
             candle_ms=analysis["bar_time_ms"]
-            if self.auto_demo_last_candle_ms is None:
-                self.auto_demo_last_candle_ms=candle_ms
-                self._auto_demo_finish_scan(f"AI ARMED — synchronised to the last completed {timeframe} candle. Waiting for the next completed candle.")
-                return
-            if candle_ms <= self.auto_demo_last_candle_ms:
+            self.log("INFO", "AUTO PIPELINE", f"Stage 3/5 complete: received {analysis['closed_bars']} completed candles; latest closed candle={datetime.fromtimestamp(candle_ms/1000, timezone.utc).isoformat()}.")
+            # Analyse the latest already-completed candle on the first scan. The
+            # previous implementation merely synchronised to it and waited for
+            # another full timeframe, delaying the first AI call by up to 15m.
+            if candle_ms <= (self.auto_demo_last_candle_ms or 0):
+                self.log("DEBUG", "AUTO PIPELINE", f"No new completed {timeframe} candle since the previous decision; waiting for the next candle close.")
                 self._auto_demo_finish_scan(f"AI RUNNING — no new completed {timeframe} candle; no duplicate decision requested.")
                 return
             quote=self.ctrader_session.latest.get(symbol,{})
@@ -982,6 +988,7 @@ class MainWindow(QMainWindow):
                 self.stop_auto_demo("Local Ollama model is no longer available; no order was sent.")
                 return
             self.ai_pending_analysis={"analysis":analysis,"candle_ms":candle_ms,"symbol":symbol,"timeframe":timeframe}
+            self.log("INFO", "AUTO PIPELINE", f"Stage 4/5: submitting {len(closed)} completed candles and fresh quote to Ollama model {model}.")
             self.auto_demo_state.setText(f"AI ANALYSING — {model} evaluating {symbol} {timeframe} completed candles…")
             self.ai_trade_worker=AITradeDecisionWorker(model,symbol,timeframe,closed,dict(quote),self)
             self.ai_trade_worker.succeeded.connect(self.on_ai_trade_decision)
@@ -1005,6 +1012,7 @@ class MainWindow(QMainWindow):
         pending=self.ai_pending_analysis or {}
         self.ai_pending_analysis=None
         self.auto_demo_last_candle_ms=pending.get("candle_ms",self.auto_demo_last_candle_ms)
+        self.log("ERROR","AUTO PIPELINE",f"Stage 4/5 failed: Ollama decision request failed; no order sent: {message}")
         self.log("ERROR","AI DEMO",f"AI decision failed; no order sent: {message}")
         self._auto_demo_finish_scan(f"AI DECISION FAILED — no order sent: {message}")
 
@@ -1019,6 +1027,7 @@ class MainWindow(QMainWindow):
         confidence=int(decision.get("confidence",0))
         reason=str(decision.get("reason",""))
         summary=f"{side} · confidence {confidence}% · {reason}"
+        self.log("INFO","AUTO PIPELINE","Stage 4/5 complete: Ollama returned a validated structured decision.")
         self.log("INFO","AI DECISION",summary)
         if side == "WAIT":
             self._auto_demo_finish_scan(f"AI WAIT — confidence {confidence}%. {reason}")
@@ -1049,6 +1058,7 @@ class MainWindow(QMainWindow):
                  f"SL={sl_pips:g} pips; TP={tp_pips:g} pips; reason={reason}")
         self.store.log_demo_order(attempt)
         self.demo_order_status.setText("AI decision validated; sending protected order to cTrader DEMO…")
+        self.log("INFO","AUTO PIPELINE","Stage 5/5: risk/market-data gates passed; submitting protected DEMO order.")
         self.log("INFO","AI DEMO",attempt)
         self._watch_broker_future("auto_order",self.ctrader_session.submit_market_order(symbol,side,volume,sl_pips,tp_pips))
 
@@ -1120,6 +1130,7 @@ class MainWindow(QMainWindow):
     def on_demo_action_failed(self, action, message):
         if action.startswith("auto_"):
             self.auto_demo_scan_busy=False
+            self.log("ERROR","AUTO PIPELINE",f"Pipeline stopped at {action}: {message}")
             self.log("ERROR","AUTO DEMO",f"{action.upper()} failed: {message}")
             if self.auto_demo_enabled:
                 self.stop_auto_demo(f"Automatic engine paused after broker/data error: {message}")
